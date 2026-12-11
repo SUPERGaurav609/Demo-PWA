@@ -559,10 +559,10 @@ export default function HomePage() {
         className="flex items-center justify-between px-4 py-2.5 shrink-0 z-20 shadow-xs relative border-b border-gray-100"
         style={{ background: `linear-gradient(135deg, #ffffff 0%, ${primaryColor}10 100%)` }}
       >
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-3.5 min-w-0">
           <div
-            className="w-12 h-12 rounded-full overflow-hidden shrink-0 border-2 bg-white shadow-xs flex items-center justify-center p-0.5"
-            style={{ borderColor: `${primaryColor}30` }}
+            className="w-14 h-14 rounded-full overflow-hidden shrink-0 border-2 bg-white shadow-sm flex items-center justify-center p-0.5"
+            style={{ borderColor: `${primaryColor}40` }}
           >
             {currentLogo ? (
               <img
@@ -574,10 +574,10 @@ export default function HomePage() {
             ) : null}
           </div>
           <div className="flex flex-col justify-center min-w-0">
-            <h1 className="text-base font-black text-gray-900 leading-tight tracking-tight truncate max-w-[150px] sm:max-w-xs">{appName}</h1>
+            <h1 className="text-lg sm:text-xl font-black text-gray-900 leading-tight tracking-tight truncate max-w-[180px] sm:max-w-xs">{appName}</h1>
             {appTagline && (
               <p
-                className="text-[0.62rem] font-bold tracking-wider mt-0.5 uppercase truncate max-w-[150px]"
+                className="text-[0.72rem] font-bold tracking-wider mt-0.5 uppercase truncate max-w-[180px]"
                 style={{ color: primaryColor }}
               >
                 {appTagline}

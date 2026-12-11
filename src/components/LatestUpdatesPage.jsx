@@ -1,21 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HiArrowLeft, HiNewspaper, HiShare, HiCalendarDays } from 'react-icons/hi2';
+import { HiArrowLeft, HiNewspaper, HiShare } from 'react-icons/hi2';
 import BottomNav from './BottomNav';
 import LoadingSpinner from './LoadingSpinner';
 import { api } from '../services/api';
 import { useTenant } from '../context/TenantContext';
 import { getMediaUrl } from '../utils/mediaUrl';
 import { shareContent } from '../utils/shareAndDownload';
-import { toast } from 'react-toastify';
 
 const ITEMS_PER_PAGE = 8;
+
+function getNewsImage(item) {
+  const getPath = (value) => {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object') {
+      return value.url || value.imageUrl || value.image || value.mediaUrl || '';
+    }
+    return '';
+  };
+  const galleryImage = Array.isArray(item.galleryImages)
+    ? item.galleryImages.map(getPath).find(Boolean)
+    : '';
+  const imagePath =
+    getPath(item.coverImageUrl) ||
+    getPath(item.cover_image_url) ||
+    getPath(item.coverImage) ||
+    getPath(item.imageUrl) ||
+    getPath(item.image) ||
+    getPath(item.thumbnailUrl) ||
+    galleryImage;
+
+  return getMediaUrl(imagePath);
+}
+
+function getNewsList(response) {
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  if (Array.isArray(response?.items)) return response.items;
+  if (Array.isArray(response?.data?.items)) return response.data.items;
+  return [];
+}
 
 export default function LatestUpdatesPage() {
   const navigate = useNavigate();
   const { primaryColor, secondaryColor } = useTenant();
   const [activeTab, setActiveTab] = useState('All');
-  const [categories, setCategories] = useState(['All', 'News', 'Press Release', 'Announcement', 'Article']);
+  const [categories, setCategories] = useState(['All']);
   const [page, setPage] = useState(1);
   const [news, setNews] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -28,7 +58,16 @@ export default function LatestUpdatesPage() {
       try {
         const catRes = await api.getNewsCategories().catch(() => []);
         if (Array.isArray(catRes) && catRes.length > 0) {
-          const list = catRes.map(c => c.category || c).filter(Boolean);
+          const list = catRes
+            .filter((category) => {
+              if (!category || typeof category !== 'object' || category.count == null) {
+                return true;
+              }
+              const count = Number(category.count);
+              return !Number.isFinite(count) || count > 0;
+            })
+            .map(c => c.category || c)
+            .filter(Boolean);
           setCategories(['All', ...new Set(list)]);
         }
       } catch (err) {
@@ -39,43 +78,59 @@ export default function LatestUpdatesPage() {
   }, []);
 
   useEffect(() => {
-    const fetchNews = async () => {
+    let isCurrentRequest = true;
+    let isFetching = false;
+    const fetchNews = async ({ quiet = false } = {}) => {
+      if (isFetching) return;
+      isFetching = true;
       const slug = api.getTenantSlug();
       if (!slug) {
-        setIsLoading(false);
+        setNews([]);
+        if (!quiet) setIsLoading(false);
+        isFetching = false;
         return;
       }
 
       try {
-        setIsLoading(true);
+        if (!quiet) {
+          setIsLoading(true);
+          setNews([]);
+        }
         const params = { limit: 50 };
         if (activeTab !== 'All') {
           params.category = activeTab;
         }
-        const res = await api.getNews(params).catch(() => []);
-        const list = Array.isArray(res) ? res : (res?.data || []);
-        if (list.length > 0) {
-          const formatted = list.map(item => ({
-            id: item._id || item.id,
-            title: item.title,
-            category: item.category || 'News',
-            date: item.publishDate || item.publishedAt ? new Date(item.publishDate || item.publishedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recent',
-            thumbnail: getMediaUrl(item.coverImageUrl || item.coverImage || item.imageUrl) || 'https://images.unsplash.com/photo-1532375810565-c0ba94c93ebc?auto=format&fit=crop&q=80&w=400',
-            description: item.shortDescription || item.content || '',
-            views: item.viewsCount || 0
-          }));
-          setNews(formatted);
-        } else {
-          setNews([]);
-        }
+        const res = await api.getNews(params);
+        const list = getNewsList(res);
+        const formatted = list.map(item => ({
+          id: item._id || item.id,
+          title: item.title,
+          category: item.category || 'News',
+          date: item.publishDate || item.publishedAt ? new Date(item.publishDate || item.publishedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Recent',
+          thumbnail: getNewsImage(item),
+          description: item.shortDescription || item.content || item.description || '',
+          views: item.viewsCount || 0
+        }));
+        if (isCurrentRequest) setNews(formatted);
       } catch (err) {
         console.warn('Error fetching news:', err);
+        if (isCurrentRequest && !quiet) setNews([]);
       } finally {
-        setIsLoading(false);
+        isFetching = false;
+        if (isCurrentRequest) setIsLoading(false);
       }
     };
 
     fetchNews();
+    const refreshTimer = window.setInterval(
+      () => fetchNews({ quiet: true }),
+      60_000,
+    );
+
+    return () => {
+      isCurrentRequest = false;
+      window.clearInterval(refreshTimer);
+    };
   }, [activeTab]);
 
   const handleShare = (e, item) => {
@@ -143,8 +198,18 @@ export default function LatestUpdatesPage() {
                 key={item.id} 
                 className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 flex gap-4 p-4 items-center active:scale-[0.98] transition-transform cursor-pointer"
               >
-                <div className="w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gray-100">
-                  <img src={item.thumbnail} alt={item.title} className="w-full h-full object-cover" />
+                <div className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gray-100 flex items-center justify-center">
+                  <HiNewspaper className="w-7 h-7 text-gray-400" />
+                  {item.thumbnail && (
+                    <img
+                      src={item.thumbnail}
+                      alt={item.title}
+                      onError={(event) => {
+                        event.currentTarget.remove();
+                      }}
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  )}
                 </div>
                 <div className="flex flex-col flex-1 min-w-0">
                   <span 

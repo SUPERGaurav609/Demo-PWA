@@ -57,6 +57,10 @@ export function getMediaUrl(url, fallback = null) {
     return `${BACKEND_BASE}${path}`;
   }
 
+  if (clean.startsWith('/api/social-media/media/')) {
+    return `${BACKEND_BASE}${clean}`;
+  }
+
   // If it starts with a leading slash for frontend public assets (e.g. /profile_avatar.jpg)
   if (clean.startsWith('/')) {
     return clean;

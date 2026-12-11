@@ -501,19 +501,19 @@ class ApiClient {
   // News / Blogs / Updates
   getNews(params = {}) {
     const query = new URLSearchParams(params).toString();
-    return this.request(`/news${query ? `?${query}` : ''}`, {
+    return this.request(`/api/news${query ? `?${query}` : ''}`, {
       method: 'GET',
     });
   }
 
   getNewsById(id) {
-    return this.request(`/news/${id}`, {
+    return this.request(`/api/news/${id}`, {
       method: 'GET',
     });
   }
 
   getNewsCategories() {
-    return this.request('/news/categories', {
+    return this.request('/api/news/categories', {
       method: 'GET',
     });
   }

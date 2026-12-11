@@ -16,6 +16,7 @@ import LoadingSpinner from './LoadingSpinner';
 import { api } from '../services/api';
 import { useTenant } from '../context/TenantContext';
 import { useLanguage } from '../context/LanguageContext';
+import { getMediaUrl } from '../utils/mediaUrl';
 import { shareContent } from '../utils/shareAndDownload';
 
 const CAPTION_TRUNCATE_LIMIT = 150;
@@ -49,8 +50,9 @@ function SocialPostCard({ post, primaryColor, language }) {
   const [expanded, setExpanded] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [failedMedia, setFailedMedia] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
 
-  const mediaSlides =
+  const rawMediaSlides =
     Array.isArray(post.carouselItems) && post.carouselItems.length > 0
       ? post.carouselItems
       : post.mediaUrl || post.thumbnailUrl
@@ -58,11 +60,31 @@ function SocialPostCard({ post, primaryColor, language }) {
           {
             id: post.originalPostId || post._id || 'media-0',
             mediaType: post.mediaType === 'VIDEO' || post.mediaType === 'REEL' ? 'VIDEO' : 'IMAGE',
-            mediaUrl: post.mediaUrl || post.thumbnailUrl,
-            thumbnailUrl: post.thumbnailUrl || post.mediaUrl,
+            mediaUrl:
+              post.mediaUrl ||
+              (post.mediaType === 'VIDEO' || post.mediaType === 'REEL'
+                ? null
+                : post.thumbnailUrl),
+            thumbnailUrl:
+              post.thumbnailUrl ||
+              (post.mediaType === 'VIDEO' || post.mediaType === 'REEL'
+                ? null
+                : post.mediaUrl),
           },
         ]
       : [];
+  const mediaSlides = rawMediaSlides.map((slide) => {
+    const isVideo = slide.mediaType === 'VIDEO' || slide.mediaType === 'REEL';
+    return {
+      ...slide,
+      mediaUrl: getMediaUrl(
+        slide.mediaUrl || (isVideo ? null : slide.thumbnailUrl),
+      ),
+      thumbnailUrl: getMediaUrl(
+        slide.thumbnailUrl || (!isVideo ? slide.mediaUrl : null),
+      ),
+    };
+  });
 
   const activeSlide = mediaSlides[slideIdx] || mediaSlides[0] || null;
   const caption = (post.caption || '').trim();
@@ -73,6 +95,7 @@ function SocialPostCard({ post, primaryColor, language }) {
 
   useEffect(() => {
     setFailedMedia(false);
+    setVideoFailed(false);
   }, [slideIdx, post.originalPostId]);
 
   const handleShare = (e) => {
@@ -137,13 +160,18 @@ function SocialPostCard({ post, primaryColor, language }) {
       </div>
 
       {/* Media Viewer */}
-      {activeSlide && activeSlide.mediaUrl && !failedMedia && (
+      {activeSlide &&
+        (activeSlide.mediaUrl || activeSlide.thumbnailUrl) &&
+        !failedMedia && (
         <div className="relative w-full bg-slate-900/5 overflow-hidden">
-          {activeSlide.mediaType === 'VIDEO' ? (
+          {activeSlide.mediaType === 'VIDEO' &&
+          activeSlide.mediaUrl &&
+          !videoFailed ? (
             <div className="relative bg-black flex items-center justify-center max-h-[380px]">
               <video
                 src={activeSlide.mediaUrl}
                 poster={activeSlide.thumbnailUrl || undefined}
+                onError={() => setVideoFailed(true)}
                 controls
                 playsInline
                 preload="metadata"
@@ -154,9 +182,22 @@ function SocialPostCard({ post, primaryColor, language }) {
                 <span>{post.mediaType === 'REEL' ? 'REEL' : 'VIDEO'}</span>
               </span>
             </div>
+          ) : activeSlide.mediaType === 'VIDEO' ? (
+            activeSlide.thumbnailUrl ? (
+              <img
+                src={activeSlide.thumbnailUrl}
+                alt={caption.slice(0, 60) || platformLabel}
+                onError={() => setFailedMedia(true)}
+                className="w-full max-h-[380px] object-cover bg-gray-100"
+              />
+            ) : (
+              <div className="relative bg-black flex h-48 items-center justify-center">
+                <HiPlay className="w-12 h-12 text-white" />
+              </div>
+            )
           ) : (
             <img
-              src={activeSlide.mediaUrl}
+              src={activeSlide.mediaUrl || activeSlide.thumbnailUrl}
               alt={caption.slice(0, 60) || platformLabel}
               onError={() => setFailedMedia(true)}
               className="w-full max-h-[380px] object-cover bg-gray-100"
