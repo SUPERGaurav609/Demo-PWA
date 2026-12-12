@@ -186,6 +186,7 @@ export default function MyProfilePage() {
       gender: (user.gender || 'male').toLowerCase().includes('female') ? 'female' : 'male',
       dob: user.dob ? user.dob.split('T')[0] : '',
       address: user.address || '',
+      voterId: user.voterId || user.voter_id || user.customFields?.voter_id || user.customFields?.voterId || '',
     });
     setShowEditModal(true);
   };
@@ -194,6 +195,10 @@ export default function MyProfilePage() {
     e.preventDefault();
     if (!editForm.name.trim()) {
       toast.error('Name is required');
+      return;
+    }
+    if (!String(editForm.voterId || '').trim()) {
+      toast.error('Voter ID / EPIC is required');
       return;
     }
 
@@ -205,6 +210,7 @@ export default function MyProfilePage() {
         gender: editForm.gender,
         dob: editForm.dob || undefined,
         address: editForm.address ? editForm.address.trim() : undefined,
+        voterId: editForm.voterId.trim().toUpperCase(),
       };
 
       const res = await api.updateCitizenProfile(payload);
@@ -674,6 +680,12 @@ export default function MyProfilePage() {
                 <span className="font-bold text-gray-800 font-mono">+91 {user.mobile || '—'}</span>
               </div>
 
+              {/* Voter ID */}
+              <div className="py-2.5 flex items-center justify-between">
+                <span className="text-gray-400 font-semibold">Voter ID / EPIC</span>
+                <span className="font-bold text-gray-800 font-mono">{user.voterId || user.voter_id || user.customFields?.voter_id || user.customFields?.voterId || 'Not added'}</span>
+              </div>
+
               {/* Email */}
               <div className="py-2.5 flex items-center justify-between">
                 <span className="text-gray-400 font-semibold">{t('email')}</span>
@@ -971,6 +983,19 @@ export default function MyProfilePage() {
                   onChange={(e) => setEditForm(prev => ({ ...prev, email: e.target.value }))}
                   placeholder="name@example.com"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-orange-500 transition-colors"
+                />
+              </div>
+
+              {/* Voter ID */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-gray-700">Voter ID / EPIC *</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.voterId}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, voterId: e.target.value.toUpperCase() }))}
+                  placeholder="Enter voter ID"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:border-orange-500 transition-colors"
                 />
               </div>
 

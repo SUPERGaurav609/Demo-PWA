@@ -17,7 +17,8 @@ import {
   HiCalendarDays, 
   HiSparkles,
   HiCheckCircle,
-  HiPaperAirplane
+  HiPaperAirplane,
+  HiTrash
 } from 'react-icons/hi2';
 import { toast } from 'react-toastify';
 
@@ -33,6 +34,7 @@ export default function NotificationsPage() {
   const [isSendingTest, setIsSendingTest] = useState(false);
   const [debugTokens, setDebugTokens] = useState(null);
   const [isLoadingDebug, setIsLoadingDebug] = useState(false);
+  const [isBulkAction, setIsBulkAction] = useState(false);
 
   useEffect(() => {
     setPushPermission(getNotificationPermissionStatus());
@@ -127,7 +129,7 @@ export default function NotificationsPage() {
             const noteObj = item.notificationId || item;
             return {
               id: item._id || noteObj._id,
-              rawId: item._id,
+              rawId: noteObj._id,
               notificationId: noteObj._id,
               title: noteObj.title || 'Official Update',
               message: noteObj.body || noteObj.message || '',
@@ -155,7 +157,7 @@ export default function NotificationsPage() {
     fetchNotifications();
   }, []);
 
-  const filterTabs = ['All', 'Complaints', 'Events', 'Announcements'];
+  const filterTabs = ['All', 'News', 'Complaints', 'Events', 'Announcements'];
 
   const getIconForType = (type) => {
     switch(type) {
@@ -200,18 +202,30 @@ export default function NotificationsPage() {
   };
 
   const markAllRead = async () => {
-    const unreadList = notifications.filter(n => !n.read && n.rawId);
-    setNotifications(prev => prev.map(n => ({ ...n, read: true })));
-    toast.success('All notifications marked as read');
-
-    for (const note of unreadList) {
-      api.markNotificationRead(note.rawId).catch(() => {});
+    setIsBulkAction(true);
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      toast.success('All notifications marked as read');
+    } catch (err) {
+      toast.error(err.message || 'Could not mark notifications as read');
+    } finally {
+      setIsBulkAction(false);
     }
   };
 
-  const clearAll = () => {
-    setNotifications([]);
-    toast.info('Notifications cleared');
+  const clearAll = async () => {
+    if (!notifications.length || !window.confirm('Delete all notifications from this account?')) return;
+    setIsBulkAction(true);
+    try {
+      await api.deleteAllMyNotifications();
+      setNotifications([]);
+      toast.success('All notifications deleted');
+    } catch (err) {
+      toast.error(err.message || 'Could not delete notifications');
+    } finally {
+      setIsBulkAction(false);
+    }
   };
 
   const filtered = activeFilter === 'All' 
@@ -219,6 +233,7 @@ export default function NotificationsPage() {
     : notifications.filter(n => {
         if (activeFilter === 'Complaints') return n.type === 'complaint';
         if (activeFilter === 'Events') return n.type === 'event';
+        if (activeFilter === 'News') return n.type === 'news';
         if (activeFilter === 'Announcements') return n.type === 'announcement';
         return true;
       });
@@ -255,14 +270,20 @@ export default function NotificationsPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            {unreadCount > 0 && (
-              <button
-                onClick={markAllRead}
-                className="text-xs font-bold border px-3 py-1 rounded-full active:scale-95 transition-all"
-                style={{ color: primaryColor, backgroundColor: `${primaryColor}15`, borderColor: `${primaryColor}30` }}
-              >
-                Mark Read
-              </button>
+            {notifications.length > 0 && (
+              <>
+                {unreadCount > 0 && <button
+                  onClick={markAllRead}
+                  disabled={isBulkAction}
+                  className="text-xs font-bold border px-2.5 py-1 rounded-full active:scale-95 transition-all disabled:opacity-50"
+                  style={{ color: primaryColor, backgroundColor: `${primaryColor}15`, borderColor: `${primaryColor}30` }}
+                >Mark all read</button>}
+                <button
+                  onClick={clearAll}
+                  disabled={isBulkAction}
+                  className="text-xs font-bold border border-rose-200 bg-rose-50 text-rose-600 px-2.5 py-1 rounded-full active:scale-95 transition-all disabled:opacity-50"
+                ><HiTrash className="inline w-3.5 h-3.5 mr-1" />Delete all</button>
+              </>
             )}
           </div>
         </div>

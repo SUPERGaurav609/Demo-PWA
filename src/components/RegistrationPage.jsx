@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import LoadingSpinner from './LoadingSpinner';
 import { toast } from 'react-toastify';
@@ -28,6 +28,8 @@ export default function RegistrationPage() {
   const [selectedAreas, setSelectedAreas] = useState({});
   const [form, setForm] = useState({});
   const [currentStep, setCurrentStep] = useState(0);
+  const voterLookupTimer = useRef(null);
+  const [voterLookupMessage, setVoterLookupMessage] = useState('');
 
   useEffect(() => {
     const user = storage.getUser() || {};
@@ -59,7 +61,10 @@ export default function RegistrationPage() {
           api.getConfig()
         ]);
 
-        const initialFormState = { ...user };
+        const initialFormState = {
+          ...user,
+          voter_id: user.voterId || user.voter_id || user.customFields?.voter_id || user.customFields?.voterId || '',
+        };
 
         if (configRes.status === 'fulfilled' && configRes.value) {
           const cfg = configRes.value;
@@ -131,10 +136,41 @@ export default function RegistrationPage() {
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
+    const isVoterId = ['voter_id', 'voterid'].includes(name.toLowerCase());
     setForm(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : value
+      [name]: type === 'checkbox' ? checked : isVoterId ? value.toUpperCase() : value
     }));
+
+    if (isVoterId) {
+      const epic = value.trim().toUpperCase();
+      setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
+      window.clearTimeout(voterLookupTimer.current);
+      if (epic.length >= 5) {
+        voterLookupTimer.current = window.setTimeout(async () => {
+          try {
+            const result = await api.lookupVoterByEpic(epic);
+            const voter = result?.voter || result?.data?.voter || result?.data || result;
+            setForm(prev => ({
+              ...prev,
+              name: voter.name || prev.name,
+              fatherName: voter.fatherOrHusbandName || prev.fatherName,
+              father_name: voter.fatherOrHusbandName || prev.father_name,
+              gender: voter.gender || prev.gender,
+              age: voter.age ?? prev.age,
+              address: voter.address || prev.address,
+              voter_id: epic,
+              voterId: epic,
+            }));
+            setVoterLookupMessage('Voter details found and filled from the voter list.');
+          } catch (error) {
+            setVoterLookupMessage((error.message?.includes('404') || error.message?.toLowerCase().includes('no voter'))
+              ? 'Voter ID not found in the voter list. It will be saved with your profile.'
+              : 'Voter list lookup unavailable. Your entered ID will still be saved.');
+          }
+        }, 500);
+      }
+    }
   };
 
   // Helper to get available area options at each cascading level
@@ -189,7 +225,7 @@ export default function RegistrationPage() {
 
   // Helper to categorize fields into distinct Step Tabs
   const getTabSteps = () => {
-    const personalKeys = ['name', 'mobile', 'email', 'gender', 'dob', 'age', 'fatherName', 'husbandName', 'voterId', 'aadhaar'];
+    const personalKeys = ['name', 'mobile', 'email', 'gender', 'dob', 'age', 'fatherName', 'husbandName', 'voterId', 'voter_id', 'aadhaar'];
     const areaKeys = ['areaId', 'area', 'address', 'pincode', 'city', 'state', 'district', 'block', 'panchayat', 'ward', 'village'];
 
     const personalFields = [];
@@ -330,6 +366,7 @@ export default function RegistrationPage() {
         areaId: resolvedAreaId || form.areaId || form.area || currentUser?.areaId || undefined,
         area: resolvedAreaId || form.areaId || form.area || currentUser?.areaId || undefined,
         email: form.email?.trim() || currentUser?.email || undefined,
+        voterId: form.voter_id || form.voterId || currentUser?.voterId || currentUser?.customFields?.voter_id || undefined,
       };
 
       Object.keys(form).forEach(k => {
@@ -389,23 +426,7 @@ export default function RegistrationPage() {
       }, 600);
     } catch (err) {
       console.error('API profile save error:', err);
-      // Fallback local save
-      const userToSave = {
-        ...currentUser,
-        ...form,
-        isRegistered: true,
-        isProfileComplete: true
-      };
-      storage.setUser(userToSave);
-      toast.success(isEditing ? 'Profile updated successfully!' : 'Profile saved successfully!');
-      const returnTo = location.state?.from || '/home';
-      setTimeout(() => {
-        if (isEditing) {
-          navigate('/my-profile', { replace: true });
-        } else {
-          navigate(returnTo, { replace: true });
-        }
-      }, 600);
+      toast.error(err.message || 'Profile could not be saved. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -591,6 +612,11 @@ export default function RegistrationPage() {
           }`}
           required={isRequired}
         />
+        {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && voterLookupMessage && (
+          <p className={`text-[11px] font-semibold ${voterLookupMessage.startsWith('Voter details found') ? 'text-emerald-700' : 'text-amber-700'}`}>
+            {voterLookupMessage}
+          </p>
+        )}
         {field.helpText && <p className="text-[10px] text-gray-400 mt-1">{field.helpText}</p>}
       </div>
     );

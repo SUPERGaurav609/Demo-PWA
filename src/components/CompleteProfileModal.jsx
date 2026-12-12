@@ -11,7 +11,7 @@ import {
   HiUser, 
   HiArrowRight, 
   HiCheck,
-  HiPhone
+  HiIdentification
 } from 'react-icons/hi2';
 
 export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMandatory = false }) {
@@ -24,6 +24,8 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   const [loadingSchema, setLoadingSchema] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
+  const voterLookupTimer = useRef(null);
+  const [voterLookupMessage, setVoterLookupMessage] = useState('');
 
   // OTP Step state
   const [otpMobile, setOtpMobile] = useState('');
@@ -49,12 +51,13 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
 
     setFormData({
       name: isPlaceholderName ? '' : rawName,
-      mobile: isActuallyRegistered ? (user.mobile || '') : '',
+      mobile: user.mobile || user.phone || '',
       gender: user.gender || 'male',
       dob: isActuallyRegistered && user.dob ? user.dob.split('T')[0] : '',
       address: user.address || '',
       areaId: user.areaId?._id || user.areaId || '',
       ...(user.customFields || {}),
+      voter_id: user.voterId || user.voter_id || user.customFields?.voter_id || user.customFields?.voterId || '',
     });
 
     // Mobile OTP state:
@@ -224,10 +227,37 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   if (!isOpen) return null;
 
   const handleFieldChange = (key, value) => {
+    const isVoterId = ['voter_id', 'voterid'].includes(key.toLowerCase());
     setFormData(prev => ({
       ...prev,
-      [key]: value
+      [key]: isVoterId ? value.toUpperCase() : value
     }));
+    if (!isVoterId) return;
+    const epic = value.trim().toUpperCase();
+    window.clearTimeout(voterLookupTimer.current);
+    setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
+    if (epic.length < 5) return;
+    voterLookupTimer.current = window.setTimeout(async () => {
+      try {
+        const result = await api.lookupVoterByEpic(epic);
+        const voter = result?.voter || result?.data?.voter || result?.data || result;
+        setFormData(prev => ({
+          ...prev,
+          name: voter.name || prev.name,
+          fatherName: voter.fatherOrHusbandName || prev.fatherName,
+          father_name: voter.fatherOrHusbandName || prev.father_name,
+          gender: voter.gender || prev.gender,
+          age: voter.age ?? prev.age,
+          address: voter.address || prev.address,
+          [key]: epic,
+        }));
+        setVoterLookupMessage('Voter details found and filled from the voter list.');
+      } catch (error) {
+        setVoterLookupMessage((error.message?.includes('404') || error.message?.toLowerCase().includes('no voter'))
+          ? 'Voter ID not found in the voter list. It will be saved with your profile.'
+          : 'Voter list lookup unavailable. Your entered ID will still be saved.');
+      }
+    }, 500);
   };
 
   const getAreaOptionsForLevel = (levelIndex) => {
@@ -287,6 +317,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
     const personalKeys = ['name', 'email', 'gender', 'dob', 'age', 'fatherName', 'husbandName', 'voterId', 'aadhaar'];
     const areaKeys = ['areaId', 'area', 'address', 'pincode', 'city', 'state', 'district', 'block', 'panchayat', 'ward', 'village'];
     const mobileKeys = ['mobile', 'phone'];
+    const voterKeys = ['voter_id', 'voterid', 'voterId'];
 
     const personalFields = [];
     const areaFields = [];
@@ -295,7 +326,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
     formFields.forEach(field => {
       const key = field.key?.toLowerCase() || '';
       // Skip mobile — handled separately in OTP step
-      if (mobileKeys.includes(key) || field.type === 'phone' || key.includes('mobile')) return;
+      if (mobileKeys.includes(key) || field.type === 'phone' || key.includes('mobile') || voterKeys.includes(field.key)) return;
 
       const isArea = field.type === 'area_selector' || 
                      areaKeys.includes(key) || 
@@ -326,21 +357,22 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       });
     }
 
-    // Always add OTP step as final step
+    // Voter ID is mandatory and gets its own tab. Mobile is already verified
+    // before this registration modal opens.
     steps.push({
-      id: 'otp',
-      title: 'मोबाइल सत्यापन',
-      subtitle: 'Mobile & OTP',
-      icon: HiPhone,
-      fields: [] // rendered separately
+      id: 'voter',
+      title: 'Voter ID',
+      subtitle: 'Voter ID / EPIC',
+      icon: HiIdentification,
+      fields: [{ key: 'voter_id', label: 'Voter ID / EPIC', type: 'text', required: true, placeholder: 'Enter your voter ID' }]
     });
 
     return steps;
   };
 
   const steps = getTabSteps();
-  const isOtpStep = currentStep === steps.length - 1 && steps[steps.length - 1]?.id === 'otp';
   const currentStepData = steps[currentStep] || steps[0];
+  const isOtpStep = currentStepData.id === 'otp';
   const user = storage.getUser() || {};
 
   const validateStep = (stepIdx) => {
@@ -433,7 +465,6 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
     if (e) e.preventDefault();
 
     for (let i = 0; i < steps.length; i++) {
-      if (steps[i]?.id === 'otp') continue; // OTP step validated separately
       if (!validateStep(i)) {
         setCurrentStep(i);
         return;
@@ -447,7 +478,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
 
     setSubmitting(true);
     try {
-      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area'];
+      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area', 'voter_id'];
       const customFieldsObj = {};
       const payload = {
         name: formData.name?.trim() || undefined,
@@ -457,6 +488,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
         address: formData.address?.trim() || undefined,
         areaId: resolvedAreaId || undefined,
         email: formData.email?.trim() || undefined,
+        voterId: String(formData.voter_id || formData.voterId || '').trim().toUpperCase(),
       };
 
       Object.keys(formData).forEach(k => {
@@ -479,7 +511,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
         }
         updatedProfile = res?.profile || res?.user || {};
       } catch (err) {
-        console.warn('API profile save fallback to local storage:', err);
+        throw err;
       }
 
       const existingUser = storage.getUser() || {};
@@ -821,6 +853,11 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
                     onChange={e => handleFieldChange(field.key, field.type === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-medium outline-none focus:border-gray-400 shadow-xs"
                   />
+                  {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && voterLookupMessage && (
+                    <p className={`text-[11px] font-semibold ${voterLookupMessage.startsWith('Voter details found') ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {voterLookupMessage}
+                    </p>
+                  )}
                 </div>
               );
             })

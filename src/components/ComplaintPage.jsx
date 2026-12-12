@@ -175,6 +175,13 @@ export default function ComplaintPage() {
       window.dispatchEvent(new CustomEvent('pwa_open_registration'));
       return;
     }
+    const citizenProfile = storage.getUser() || {};
+    const voterId = citizenProfile.voterId || citizenProfile.voter_id || citizenProfile.customFields?.voter_id || citizenProfile.customFields?.voterId;
+    if (!String(voterId || '').trim()) {
+      toast.info(language === 'en' ? 'Please add your required Voter ID to your profile before filing a complaint' : 'Please add your Voter ID to your profile before filing a complaint');
+      window.dispatchEvent(new CustomEvent('pwa_open_registration'));
+      return;
+    }
     if (!selectedCategory || !formData.title.trim() || !formData.description.trim()) {
       toast.error(language === 'en' ? 'Please fill all required fields' : 'कृपया सभी आवश्यक फ़ील्ड भरें');
       return;

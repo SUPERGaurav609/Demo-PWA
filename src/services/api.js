@@ -27,16 +27,18 @@ class ApiClient {
   }
 
   getTenantSlug() {
-    const envSlug = (import.meta.env.VITE_TENANT_SLUG || import.meta.env.VITE_DEFAULT_TENANT_SLUG || 'demo').trim().toLowerCase();
+    const envSlug = (import.meta.env.VITE_DEFAULT_TENANT_SLUG || import.meta.env.VITE_TENANT_SLUG || 'demo').trim().toLowerCase();
 
     if (typeof window !== 'undefined') {
-      // Detect .env default tenant change first and purge any stale session/localStorage cache from another tenant
+      // The PWA tenant is selected at build/dev-server startup from .env.
+      // Clear tenant overrides left by older URL/subdomain-based selection so
+      // they cannot silently pin this browser to a different tenant.
       try {
         const storedDefault = localStorage.getItem('pwa_default_tenant_slug');
-        if (storedDefault !== envSlug) {
-          sessionStorage.removeItem('pwa_tenant_slug');
-          localStorage.removeItem('pwa_tenant_slug');
-          localStorage.removeItem('tenant_slug');
+        const storedTenant = localStorage.getItem('pwa_tenant_slug') ||
+          sessionStorage.getItem('pwa_tenant_slug') ||
+          localStorage.getItem('tenant_slug');
+        if (storedDefault !== envSlug || (storedTenant && storedTenant.trim().toLowerCase() !== envSlug)) {
           localStorage.removeItem('token');
           localStorage.removeItem('pwa_user_profile');
           for (let i = localStorage.length - 1; i >= 0; i -= 1) {
@@ -45,48 +47,13 @@ class ApiClient {
               localStorage.removeItem(k);
             }
           }
-          localStorage.setItem('pwa_default_tenant_slug', envSlug);
         }
-      } catch (_) {}
-
-      // 1. Check URL query parameters: ?slug=... or ?tenant=... or ?tenant_slug=...
-      const urlParams = new URLSearchParams(window.location.search);
-      const querySlug = urlParams.get('slug') || urlParams.get('tenant') || urlParams.get('tenant_slug');
-      if (querySlug && querySlug.trim()) {
-        const cleaned = querySlug.trim().toLowerCase();
-        try {
-          sessionStorage.setItem('pwa_tenant_slug', cleaned);
-          localStorage.setItem('pwa_tenant_slug', cleaned);
-          localStorage.setItem('pwa_default_tenant_slug', envSlug);
-        } catch (_) {}
-        return cleaned;
-      }
-
-      // 2. Check Subdomain (e.g. leader.election.digicoders.in -> leader)
-      const hostname = window.location.hostname.toLowerCase();
-      const ignoredHosts = ['localhost', '127.0.0.1', 'vercel.app', 'netlify.app', 'render.com', 'pages.dev', 'github.io', 'firebaseapp.com', 'vikasdarpan.com', 'vikashdarpan.com'];
-      const isIgnored = ignoredHosts.some(d => hostname.includes(d));
-      if (!isIgnored && hostname.includes('.')) {
-        const parts = hostname.split('.');
-        if (parts.length > 2 && !['www', 'api', 'app', 'admin', 'pwa'].includes(parts[0])) {
-          return parts[0];
-        }
-      }
-
-      // 3. Check sessionStorage / localStorage only when default envSlug hasn't changed
-      try {
-        const sessionSlug = sessionStorage.getItem('pwa_tenant_slug');
-        if (sessionSlug && sessionSlug.trim()) {
-          return sessionSlug.trim().toLowerCase();
-        }
-        const storedSlug = localStorage.getItem('pwa_tenant_slug');
-        if (storedSlug && storedSlug.trim()) {
-          return storedSlug.trim().toLowerCase();
-        }
+        sessionStorage.removeItem('pwa_tenant_slug');
+        localStorage.removeItem('pwa_tenant_slug');
+        localStorage.removeItem('tenant_slug');
+        localStorage.setItem('pwa_default_tenant_slug', envSlug);
       } catch (_) {}
     }
-
-    // 4. Fallback to env variable
     return envSlug;
   }
 
@@ -496,6 +463,14 @@ class ApiClient {
     return this.request(`/notifications/${id}/read`, {
       method: 'PATCH',
     });
+  }
+
+  markAllNotificationsRead() {
+    return this.request('/notifications/read-all', { method: 'PATCH' });
+  }
+
+  deleteAllMyNotifications() {
+    return this.request('/notifications/my', { method: 'DELETE' });
   }
 
   // News / Blogs / Updates

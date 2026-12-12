@@ -135,7 +135,10 @@ export default function LoginPage() {
       syncFcmTokenIfPermitted();
 
       const userData = data?.user || {};
-      const isProfileComplete = Boolean(userData?.isProfileComplete);
+      const hasVoterId = Boolean(String(
+        userData?.voterId || userData?.voter_id || userData?.customFields?.voter_id || userData?.customFields?.voterId || ''
+      ).trim());
+      const isProfileComplete = Boolean(userData?.isProfileComplete && hasVoterId);
 
       const fullUser = {
         ...userData,

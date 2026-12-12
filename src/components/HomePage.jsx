@@ -40,14 +40,14 @@ import { shareContent } from '../utils/shareAndDownload';
 
 export default function HomePage() {
   const navigate = useNavigate();
-  const { primaryColor, secondaryColor, leaderName, tagline, logoUrl } = useTenant();
+  const { primaryColor, secondaryColor, leaderName, tagline, logoUrl, tenantConfig: tenantConfigFromContext } = useTenant();
   const { language, openLanguageModal, t } = useLanguage();
   const [currentSlide, setCurrentSlide] = useState(0);
   const [activePoll, setActivePoll] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
   const [showGuestAreaModal, setShowGuestAreaModal] = useState(false);
   const [pendingNavPath, setPendingNavPath] = useState(null); // path to go after area selection
-  const [tenantConfig, setTenantConfig] = useState(null);
+  const [tenantConfig, setTenantConfig] = useState(tenantConfigFromContext || null);
   const [banners, setBanners] = useState([]);
   const [latestUpdates, setLatestUpdates] = useState([]);
   const [upcomingEvents, setUpcomingEvents] = useState([]);
@@ -58,6 +58,10 @@ export default function HomePage() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedBannerModal, setSelectedBannerModal] = useState(null);
+
+  useEffect(() => {
+    if (tenantConfigFromContext) setTenantConfig(tenantConfigFromContext);
+  }, [tenantConfigFromContext]);
 
   const handleShareBanner = async (e, slide) => {
     e.stopPropagation();
@@ -151,17 +155,19 @@ export default function HomePage() {
       try {
         setIsLoading(true);
 
-        // 1. Fetch Tenant Configuration & White-label Branding
-        const configRes = await api.getConfig().catch(() => null);
-        if (configRes) {
-          setTenantConfig(configRes);
-        }
+        // Branding is already loaded by TenantProvider. Fetch home data together
+        // to avoid a chain of network round trips on the first screen.
+        const [bannersRes, pollsRes, newsRes, eventsRes, worksRes, galleryRes, leaderRes, socialRes] = await Promise.all([
+          api.getBanners().catch((err) => { console.warn('Error fetching banners:', err); return []; }),
+          api.getActivePolls().catch(() => []),
+          api.getNews({ limit: 8 }).catch(() => []),
+          api.getEvents({ limit: 8 }).catch(() => []),
+          api.getWorks({ limit: 8 }).catch(() => []),
+          api.getGallery({ type: 'photo', limit: 8 }).catch(() => []),
+          api.getAboutLeader().catch(() => null),
+          api.getSocialPosts({ limit: 6 }).catch(() => null),
+        ]);
 
-        // 2. Fetch Active Banners via GET /banners API
-        const bannersRes = await api.getBanners().catch((err) => {
-          console.warn('Error fetching banners:', err);
-          return [];
-        });
         const bannersList = Array.isArray(bannersRes)
           ? bannersRes
           : (Array.isArray(bannersRes?.data)
@@ -173,8 +179,6 @@ export default function HomePage() {
           setBanners(bannersList);
         }
 
-        // 3. Fetch Active Polls
-        const pollsRes = await api.getActivePolls().catch(() => []);
         const polls = Array.isArray(pollsRes)
           ? pollsRes
           : (Array.isArray(pollsRes?.items)
@@ -186,15 +190,11 @@ export default function HomePage() {
           setActivePoll(polls[0]);
         }
 
-        // 4. Fetch Latest News & Updates
-        const newsRes = await api.getNews({ limit: 100 }).catch(() => []);
         const newsList = Array.isArray(newsRes) ? newsRes : (newsRes?.data || []);
         if (newsList.length > 0) {
           setLatestUpdates(newsList);
         }
 
-        // 5. Fetch Upcoming Events
-        const eventsRes = await api.getEvents({ limit: 100 }).catch(() => []);
         const rawEvents = Array.isArray(eventsRes?.items)
           ? eventsRes.items
           : (Array.isArray(eventsRes?.data?.items)
@@ -211,8 +211,6 @@ export default function HomePage() {
           setUpcomingEvents(finalEvents);
         }
 
-        // 6. Fetch Development Works (All works visible in slider)
-        const worksRes = await api.getWorks({ limit: 100 }).catch(() => []);
         const worksList = Array.isArray(worksRes) 
           ? worksRes 
           : (Array.isArray(worksRes?.data?.data) 
@@ -224,8 +222,6 @@ export default function HomePage() {
           setDevProjects(worksList);
         }
 
-        // 7. Fetch Photo Gallery Only (Strictly photos only, no videos)
-        const galleryRes = await api.getGallery({ type: 'photo', limit: 100 }).catch(() => []);
         const galleryList = Array.isArray(galleryRes?.data?.data)
           ? galleryRes.data.data
           : (Array.isArray(galleryRes?.data)
@@ -245,11 +241,6 @@ export default function HomePage() {
         });
         setGalleryPhotos(validGalleryPhotos);
 
-        // 8. Fetch About Leader & Synced Social Media Posts
-        const [leaderRes, socialRes] = await Promise.all([
-          api.getAboutLeader().catch(() => null),
-          api.getSocialPosts({ limit: 6 }).catch(() => null),
-        ]);
         if (leaderRes) {
           setAboutLeader(leaderRes);
         }

@@ -91,7 +91,7 @@ export default function VoterListPage() {
               placeholder={
                 language === 'hi'
                   ? 'EPIC नंबर, नाम, अभिभावक या बूथ नंबर डालें...'
-                  : 'Search EPIC number, name, guardian or booth...'
+                  : 'Search voter name, EPIC number, mobile, guardian or booth...'
               }
               value={search}
               onChange={(e) => {
