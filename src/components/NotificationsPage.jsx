@@ -31,6 +31,8 @@ export default function NotificationsPage() {
   const [pushPermission, setPushPermission] = useState(getNotificationPermissionStatus());
   const [isEnablingPush, setIsEnablingPush] = useState(false);
   const [isSendingTest, setIsSendingTest] = useState(false);
+  const [debugTokens, setDebugTokens] = useState(null);
+  const [isLoadingDebug, setIsLoadingDebug] = useState(false);
 
   useEffect(() => {
     setPushPermission(getNotificationPermissionStatus());
@@ -48,6 +50,20 @@ export default function NotificationsPage() {
       }
     } finally {
       setIsEnablingPush(false);
+    }
+  };
+
+  const handleCheckTokens = async () => {
+    setIsLoadingDebug(true);
+    try {
+      const res = await api.getRegisteredTokens();
+      setDebugTokens(res);
+      toast.info(`Found ${(res?.userTokens?.length || 0) + (res?.adminTokens?.length || 0)} registered token(s)`);
+    } catch (err) {
+      toast.error('Failed to fetch tokens: ' + err.message);
+      setDebugTokens({ error: err.message });
+    } finally {
+      setIsLoadingDebug(false);
     }
   };
 
@@ -338,6 +354,41 @@ export default function NotificationsPage() {
               </button>
             </div>
           )}
+
+          {/* Debug: Show Registered Tokens */}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleCheckTokens}
+              disabled={isLoadingDebug}
+              className="px-3 py-1.5 rounded-xl bg-gray-100 border border-gray-200 text-gray-700 text-xs font-bold hover:bg-gray-200 active:scale-95 transition-all shrink-0 disabled:opacity-60"
+              title="Check registered FCM tokens in backend"
+            >
+              <HiInformationCircle className="w-3.5 h-3.5 text-gray-500" />
+              <span>{isLoadingDebug ? 'Checking...' : 'Check Tokens'}</span>
+            </button>
+            
+            {debugTokens && (
+              <div className="ml-2 flex-1 bg-gray-50 border border-gray-200 rounded-xl p-2 text-[0.65rem] font-mono text-gray-700 overflow-x-auto">
+                {debugTokens.error ? (
+                  <span className="text-rose-600">Error: {debugTokens.error}</span>
+                ) : (
+                  <>
+                    <span className="font-bold">User: </span>
+                    <span className={debugTokens.userTokens?.length ? 'text-emerald-600' : 'text-gray-400'}>
+                      {debugTokens.userTokens?.length || 0} token(s)
+                    </span>
+                    <span className="mx-2 font-bold">Admin: </span>
+                    <span className={debugTokens.adminTokens?.length ? 'text-emerald-600' : 'text-gray-400'}>
+                      {debugTokens.adminTokens?.length || 0} token(s)
+                    </span>
+                    {debugTokens.userTokens?.length > 0 && (
+                      <span className="ml-2 text-xs text-gray-500">[{...debugTokens.userTokens[0].slice(0, 20)}...]</span>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
 
           {isLoading ? (
             <LoadingSpinner message="सूचनाएं लोड हो रही हैं..." />

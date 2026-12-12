@@ -61,11 +61,6 @@ export default function SplashPage() {
     activeScreen?.mediaType === 'video'
   );
 
-  const handleSkipToLogin = () => {
-    localStorage.setItem('pwa_has_seen_splash', 'true');
-    navigate('/login', { replace: true });
-  };
-
   const handleNextStep = () => {
     if (currentStep < totalSteps - 1) {
       setCurrentStep((prev) => prev + 1);

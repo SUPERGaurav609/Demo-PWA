@@ -1,14 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { HiArrowLeft, HiNewspaper, HiShare } from 'react-icons/hi2';
+import { HiArrowLeft, HiNewspaper, HiShare, HiXMark } from 'react-icons/hi2';
 import BottomNav from './BottomNav';
 import LoadingSpinner from './LoadingSpinner';
 import { api } from '../services/api';
 import { useTenant } from '../context/TenantContext';
 import { getMediaUrl } from '../utils/mediaUrl';
 import { shareContent } from '../utils/shareAndDownload';
-
-const ITEMS_PER_PAGE = 8;
 
 function getNewsImage(item) {
   const getPath = (value) => {
@@ -47,8 +45,12 @@ export default function LatestUpdatesPage() {
   const [activeTab, setActiveTab] = useState('All');
   const [categories, setCategories] = useState(['All']);
   const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [news, setNews] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [selectedArticle, setSelectedArticle] = useState(null);
+  const loadingMoreRef = useRef(false);
 
   // Load dynamic categories
   useEffect(() => {
@@ -96,13 +98,14 @@ export default function LatestUpdatesPage() {
           setIsLoading(true);
           setNews([]);
         }
-        const params = { limit: 50 };
+        const params = { page: 1, limit: 50 };
         if (activeTab !== 'All') {
           params.category = activeTab;
         }
         const res = await api.getNews(params);
         const list = getNewsList(res);
         const formatted = list.map(item => ({
+          ...item,
           id: item._id || item.id,
           title: item.title,
           category: item.category || 'News',
@@ -111,7 +114,21 @@ export default function LatestUpdatesPage() {
           description: item.shortDescription || item.content || item.description || '',
           views: item.viewsCount || 0
         }));
-        if (isCurrentRequest) setNews(formatted);
+        const responseBody = res?.data && !Array.isArray(res.data) ? res.data : res;
+        const nextTotalPages = Number(responseBody?.totalPages) || 1;
+        if (isCurrentRequest) {
+          setNews((previous) => {
+            if (!quiet) return formatted;
+            const merged = new Map();
+            [...formatted, ...previous].forEach((item) => {
+              const key = String(item.id || item.articleUrl || '');
+              if (key && !merged.has(key)) merged.set(key, item);
+            });
+            return [...merged.values()];
+          });
+          setTotalPages(nextTotalPages);
+          if (!quiet) setPage(1);
+        }
       } catch (err) {
         console.warn('Error fetching news:', err);
         if (isCurrentRequest && !quiet) setNews([]);
@@ -133,22 +150,75 @@ export default function LatestUpdatesPage() {
     };
   }, [activeTab]);
 
+  const loadMore = async () => {
+    if (loadingMoreRef.current || page >= totalPages) return;
+    loadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    const requestedCategory = activeTab;
+    const nextPage = page + 1;
+
+    try {
+      const params = { page: nextPage, limit: 50 };
+      if (requestedCategory !== 'All') params.category = requestedCategory;
+      const res = await api.getNews(params);
+      const list = getNewsList(res);
+      const formatted = list.map((item) => ({
+        ...item,
+        id: item._id || item.id,
+        title: item.title,
+        category: item.category || 'News',
+        date: item.publishDate || item.publishedAt
+          ? new Date(item.publishDate || item.publishedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+          : 'Recent',
+        thumbnail: getNewsImage(item),
+        description: item.shortDescription || item.content || item.description || '',
+        views: item.viewsCount || 0,
+      }));
+      const responseBody = res?.data && !Array.isArray(res.data) ? res.data : res;
+      const nextTotalPages = Number(responseBody?.totalPages) || nextPage;
+
+      if (requestedCategory === activeTab) {
+        setNews((previous) => {
+          const known = new Set(previous.map((item) => String(item.id || item.articleUrl || '')));
+          return [
+            ...previous,
+            ...formatted.filter((item) => !known.has(String(item.id || item.articleUrl || ''))),
+          ];
+        });
+        setPage(nextPage);
+        setTotalPages(nextTotalPages);
+      }
+    } catch (err) {
+      console.warn('Could not load more news:', err);
+    } finally {
+      loadingMoreRef.current = false;
+      setIsLoadingMore(false);
+    }
+  };
+
+  const handleFeedScroll = (event) => {
+    const element = event.currentTarget;
+    if (element.scrollHeight - element.scrollTop - element.clientHeight < 500) {
+      loadMore();
+    }
+  };
+
   const handleShare = (e, item) => {
     e.stopPropagation();
     shareContent({
       title: item.title,
       text: item.description,
-      url: window.location.href,
+      url: item.articleUrl || window.location.href,
     });
   };
 
-  const filtered = activeTab === 'All' ? news : news.filter(u => u.category === activeTab);
-  const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE) || 1;
-  const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+  const filtered = news;
 
   const handleTabChange = (tab) => {
     setActiveTab(tab);
     setPage(1);
+    setTotalPages(1);
+    setSelectedArticle(null);
   };
 
   return (
@@ -188,14 +258,15 @@ export default function LatestUpdatesPage() {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto w-full p-4">
+      <div className="flex-1 overflow-y-auto w-full p-4" onScroll={handleFeedScroll}>
         {isLoading ? (
           <LoadingSpinner message="समाचार एवं अपडेट्स लोड हो रहे हैं..." />
-        ) : paginated.length > 0 ? (
+        ) : filtered.length > 0 ? (
           <div className="flex flex-col gap-4 pb-4">
-            {paginated.map(item => (
+            {filtered.map(item => (
               <div 
                 key={item.id} 
+                onClick={() => setSelectedArticle(item)}
                 className="bg-white rounded-2xl overflow-hidden shadow-sm border border-gray-100 flex gap-4 p-4 items-center active:scale-[0.98] transition-transform cursor-pointer"
               >
                 <div className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 bg-gray-100 flex items-center justify-center">
@@ -246,45 +317,81 @@ export default function LatestUpdatesPage() {
           </div>
         )}
 
-        {/* Pagination */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3 py-4">
-            <button
-              onClick={() => setPage(p => Math.max(1, p - 1))}
-              disabled={page === 1}
-              className="w-10 h-10 rounded-full bg-white border border-gray-200 flex items-center justify-center text-gray-600 disabled:opacity-40 shadow-sm hover:bg-gray-50 active:scale-95 transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            
-            <div className="flex gap-2">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                <button
-                  key={p}
-                  onClick={() => setPage(p)}
-                  className={`w-9 h-9 rounded-full text-sm font-bold transition-all ${page === p ? 'bg-[#f37920] text-white shadow-md shadow-orange-500/20' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-50'}`}
-                >
-                  {p}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
-              disabled={page === totalPages}
-              className="w-10 h-10 rounded-full bg-white border border-gray-200 flex items-center justify-center text-gray-600 disabled:opacity-40 shadow-sm hover:bg-gray-50 active:scale-95 transition-all"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
+        {isLoadingMore && (
+          <div className="flex justify-center py-4">
+            <LoadingSpinner message="More news loading..." />
           </div>
+        )}
+        {!isLoadingMore && page >= totalPages && filtered.length > 0 && (
+          <p className="text-center text-xs text-gray-400 py-4">You have reached the latest available archive.</p>
         )}
       </div>
 
       <BottomNav />
+
+      {selectedArticle && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setSelectedArticle(null)}
+        >
+          <section
+            className="bg-white w-full sm:max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur flex items-center justify-between px-4 py-3 border-b border-gray-100">
+              <span className="font-extrabold text-sm text-gray-800">Article details & history</span>
+              <button
+                onClick={() => setSelectedArticle(null)}
+                className="p-2 rounded-full bg-gray-100 text-gray-700"
+                aria-label="Close article details"
+              >
+                <HiXMark className="w-5 h-5" />
+              </button>
+            </div>
+            {selectedArticle.videoUrl ? (
+              <video
+                src={selectedArticle.videoUrl}
+                poster={selectedArticle.thumbnail || undefined}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-80 bg-black"
+              />
+            ) : selectedArticle.thumbnail && (
+              <img src={selectedArticle.thumbnail} alt="" className="w-full max-h-72 object-cover" />
+            )}
+            <div className="p-5">
+              <p className="text-xs font-black uppercase tracking-widest mb-2" style={{ color: secondaryColor }}>
+                {selectedArticle.category} {selectedArticle.sourceName ? `• ${selectedArticle.sourceName}` : ''}
+              </p>
+              <h2 className="text-xl font-extrabold leading-snug text-gray-900">{selectedArticle.title}</h2>
+              <p className="text-sm leading-relaxed text-gray-700 mt-4 whitespace-pre-line">
+                {selectedArticle.description || 'No summary was provided by the news feed.'}
+              </p>
+              <div className="mt-5 rounded-2xl bg-gray-50 p-4 text-xs text-gray-600 space-y-2">
+                <p><strong>Published:</strong> {selectedArticle.publishedAt ? new Date(selectedArticle.publishedAt).toLocaleString() : selectedArticle.date}</p>
+                <p><strong>Added to archive:</strong> {selectedArticle.createdAt ? new Date(selectedArticle.createdAt).toLocaleString() : 'Not available'}</p>
+                <p><strong>Last feed update:</strong> {selectedArticle.fetchedAt ? new Date(selectedArticle.fetchedAt).toLocaleString() : selectedArticle.updatedAt ? new Date(selectedArticle.updatedAt).toLocaleString() : 'Not available'}</p>
+                <p><strong>Region / language:</strong> {[selectedArticle.country, selectedArticle.language].filter(Boolean).join(' • ') || 'Not available'}</p>
+              </div>
+              <p className="text-xs text-gray-500 mt-4">
+                The feed provides the summary available from its publisher. Open the original source for the complete article.
+              </p>
+              {selectedArticle.articleUrl && (
+                <a
+                  href={selectedArticle.articleUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 block text-center rounded-xl px-4 py-3 text-white font-bold text-sm"
+                  style={{ backgroundColor: primaryColor }}
+                >
+                  Open original article
+                </a>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

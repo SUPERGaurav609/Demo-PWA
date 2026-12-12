@@ -25,7 +25,8 @@ import {
   HiCheckBadge,
   HiSparkles,
   HiGlobeAlt,
-  HiArrowRightOnRectangle
+  HiArrowRightOnRectangle,
+  HiPlay
 } from 'react-icons/hi2';
 import { toast } from 'react-toastify';
 import { useLanguage } from '../context/LanguageContext';
@@ -175,6 +176,14 @@ export default function MenuPage() {
           icon: <HiGlobeAlt className="w-5 h-5 text-indigo-600" />
         },
         {
+          id: 'news-reel',
+          title: language === 'hi' ? 'न्यूज़ रील्स' : 'News Reels',
+          subtitle: language === 'hi' ? 'वीडियो स्टाइल में समाचार देखें' : 'Swipe through news like reels',
+          path: '/news-reel',
+          bgColor: 'bg-gray-900',
+          icon: <HiPlay className="w-5 h-5 text-white" />
+        },
+        {
           id: 'photo',
           title: t('photoGallery'),
           subtitle: t('photoGalleryDesc'),
@@ -232,7 +241,7 @@ export default function MenuPage() {
   ];
 
   const handleMenuItemClick = (item) => {
-    const publicPaths = ['/privacy-policy', '/terms-conditions', '/manifesto', '/latest-updates', '/photo-gallery', '/video-gallery'];
+    const publicPaths = ['/privacy-policy', '/terms-conditions', '/manifesto', '/latest-updates', '/photo-gallery', '/video-gallery', '/news-reel'];
     if (!publicPaths.includes(item.path) && !storage.isRegistered()) {
       toast.warn('ऐप इस्तेमाल करने के लिए रजिस्ट्रेशन करना जरूरी है!', { toastId: 'reg-req' });
       window.dispatchEvent(new CustomEvent('pwa_open_registration'));

@@ -147,7 +147,15 @@ export async function requestFcmToken(options = { showToasts: false }) {
       localStorage.setItem('vidyak_fcm_token', currentToken);
       console.log('[FCM] Device Token acquired:', currentToken);
 
-      // Synchronize with backend if user is logged in
+      // Register the install for tenant-wide RSS alerts, including guest users.
+      try {
+        await api.registerPushDeviceToken(currentToken, firebaseConfig.projectId);
+        console.log('[FCM] Device token registered for tenant-wide push.');
+      } catch (apiErr) {
+        console.warn('[FCM] Public device token registration delayed:', apiErr.message);
+      }
+
+      // Also attach the token to the account when a user is logged in.
       const authToken = api.getToken();
       if (authToken) {
         try {
@@ -199,8 +207,8 @@ export async function setupForegroundFcmListener(onMessageReceived) {
         navigator.serviceWorker.ready.then((reg) => {
           reg.showNotification(title, {
             body,
-            icon: '/logo.png',
-            badge: '/logo.png',
+            icon: payload.notification?.icon || '/logo.png',
+            badge: payload.notification?.icon || '/logo.png',
             vibrate: [200, 100, 200],
             data: { url: actionUrl }
           });

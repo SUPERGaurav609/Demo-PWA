@@ -539,6 +539,7 @@ export default function HomePage() {
     { name: language === 'hi' ? 'संकल्प पत्र' : 'Manifesto', iconComponent: HiDocumentDuplicate, bgColor: 'bg-rose-50', color: 'text-rose-600', path: '/manifesto', direct: true },
     { name: t('posterStudio'), iconComponent: HiPaintBrush, bgColor: 'bg-amber-50', color: 'text-amber-600', path: '/poster-generator' },
     { name: t('news'), iconComponent: HiNewspaper, bgColor: 'bg-[#e0f7fa]', color: 'text-[#00838f]', path: '/latest-updates', direct: true },
+    { name: language === 'hi' ? 'न्यूज़ रील्स' : 'News Reels', iconComponent: HiPlay, bgColor: 'bg-black', color: 'text-white', path: '/news-reel', direct: true },
     { name: language === 'hi' ? 'सोशल वॉल' : 'Social Feed', iconComponent: HiGlobeAlt, bgColor: 'bg-indigo-50', color: 'text-indigo-600', path: '/social', direct: true },
     { name: t('photoGallery'), iconComponent: HiPhoto, bgColor: 'bg-pink-50', color: 'text-pink-600', path: '/photo-gallery', direct: true },
     { name: t('videoGallery'), iconComponent: HiVideoCamera, bgColor: 'bg-violet-50', color: 'text-violet-600', path: '/video-gallery', direct: true },

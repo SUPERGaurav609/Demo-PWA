@@ -589,6 +589,19 @@ class ApiClient {
     });
   }
 
+  registerPushDeviceToken(token, firebaseProjectId) {
+    return this.request('/notifications/register-device-token', {
+      method: 'POST',
+      body: { token, platform: 'web', firebaseProjectId },
+    });
+  }
+
+  getRegisteredTokens() {
+    return this.request('/notifications/debug/tokens', {
+      method: 'GET',
+    });
+  }
+
   testFcmPush(token) {
     return this.request('/notifications/test-push', {
       method: 'POST',
