@@ -229,13 +229,7 @@ export default function LoginPage() {
         isOpen={showProfileModal}
         isMandatory={true}
         onClose={() => {
-          // Cannot dismiss — user must complete profile to enter app
-          // Allow close only if already registered after partial save
-          const user = storage.getUser();
-          if (user?.isProfileComplete) {
-            setShowProfileModal(false);
-            navigate(returnTo, { replace: true });
-          }
+          setShowProfileModal(false);
         }}
         onComplete={(updatedUser) => {
           setShowProfileModal(false);

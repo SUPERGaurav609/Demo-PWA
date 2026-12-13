@@ -228,12 +228,15 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
 
   const handleFieldChange = (key, value) => {
     const isVoterId = ['voter_id', 'voterid'].includes(key.toLowerCase());
+    const normalizedValue = isVoterId
+      ? value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10)
+      : value;
     setFormData(prev => ({
       ...prev,
-      [key]: isVoterId ? value.toUpperCase() : value
+      [key]: normalizedValue
     }));
     if (!isVoterId) return;
-    const epic = value.trim().toUpperCase();
+    const epic = normalizedValue.trim();
     window.clearTimeout(voterLookupTimer.current);
     setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
     if (epic.length < 5) return;
@@ -364,7 +367,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       title: 'Voter ID',
       subtitle: 'Voter ID / EPIC',
       icon: HiIdentification,
-      fields: [{ key: 'voter_id', label: 'Voter ID / EPIC', type: 'text', required: true, placeholder: 'Enter your voter ID' }]
+      fields: [{ key: 'voter_id', label: 'Voter ID / EPIC', type: 'text', required: true, placeholder: 'ABC1234567' }]
     });
 
     return steps;
@@ -385,6 +388,13 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       : (formData.areaId || formData.area || '');
 
     for (const field of targetStep.fields) {
+      if (['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase())) {
+        const epic = String(formData[field.key] || formData.voterId || '').trim().toUpperCase();
+        if (!/^[A-Z]{3}[0-9]{7}$/.test(epic)) {
+          toast.error('Voter ID must be 3 letters followed by 7 digits (e.g. ABC1234567)');
+          return false;
+        }
+      }
       const isFieldRequired = Boolean(field.required === true || field.isRequired === true);
       
       if (isFieldRequired) {
@@ -848,7 +858,10 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
                   </label>
                   <input
                     type={inputType}
-                    placeholder={field.placeholder || `${field.label} दर्ज करें`}
+                    maxLength={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 10 : undefined}
+                    pattern={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? '[A-Za-z]{3}[0-9]{7}' : undefined}
+                    title={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 'Enter 3 letters followed by 7 digits, e.g. ABC1234567' : undefined}
+                    placeholder={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 'ABC1234567' : (field.placeholder || `${field.label} दर्ज करें`)}
                     value={formData[field.key] || ''}
                     onChange={e => handleFieldChange(field.key, field.type === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-medium outline-none focus:border-gray-400 shadow-xs"

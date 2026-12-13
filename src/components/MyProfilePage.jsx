@@ -201,6 +201,10 @@ export default function MyProfilePage() {
       toast.error('Voter ID / EPIC is required');
       return;
     }
+    if (!/^[A-Z]{3}[0-9]{7}$/.test(editForm.voterId.trim().toUpperCase())) {
+      toast.error('Voter ID must be 3 letters followed by 7 digits (e.g. ABC1234567)');
+      return;
+    }
 
     setSavingProfile(true);
     try {
@@ -992,9 +996,11 @@ export default function MyProfilePage() {
                 <input
                   type="text"
                   required
+                  maxLength={10}
+                  pattern="[A-Za-z]{3}[0-9]{7}"
                   value={editForm.voterId}
-                  onChange={(e) => setEditForm(prev => ({ ...prev, voterId: e.target.value.toUpperCase() }))}
-                  placeholder="Enter voter ID"
+                  onChange={(e) => setEditForm(prev => ({ ...prev, voterId: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) }))}
+                  placeholder="ABC1234567"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:outline-none focus:border-orange-500 transition-colors"
                 />
               </div>

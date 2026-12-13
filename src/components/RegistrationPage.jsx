@@ -137,13 +137,14 @@ export default function RegistrationPage() {
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     const isVoterId = ['voter_id', 'voterid'].includes(name.toLowerCase());
+    const normalizedVoterId = isVoterId ? value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) : value;
     setForm(prev => ({
       ...prev,
-      [name]: type === 'checkbox' ? checked : isVoterId ? value.toUpperCase() : value
+      [name]: type === 'checkbox' ? checked : normalizedVoterId
     }));
 
     if (isVoterId) {
-      const epic = value.trim().toUpperCase();
+      const epic = normalizedVoterId.trim();
       setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
       window.clearTimeout(voterLookupTimer.current);
       if (epic.length >= 5) {
@@ -277,6 +278,13 @@ export default function RegistrationPage() {
     const resolvedAreaId = validAreaIds.length > 0 ? validAreaIds[validAreaIds.length - 1] : (form.areaId || form.area || '');
 
     for (const field of targetStep.fields) {
+      if (['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase())) {
+        const epic = String(form[field.key] || form.voterId || '').trim().toUpperCase();
+        if (!/^[A-Z]{3}[0-9]{7}$/.test(epic)) {
+          toast.error('Voter ID must be 3 letters followed by 7 digits (e.g. ABC1234567)');
+          return false;
+        }
+      }
       const isFieldRequired = Boolean(field.required || field.isRequired);
       if (isFieldRequired) {
         const isAreaField = field.type === 'area_selector' || 
@@ -603,7 +611,10 @@ export default function RegistrationPage() {
           id={field.key}
           name={field.key}
           type={inputType}
-          placeholder={field.placeholder || `${field.label} दर्ज करें`}
+          maxLength={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 10 : undefined}
+          pattern={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? '[A-Za-z]{3}[0-9]{7}' : undefined}
+          title={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 'Enter 3 letters followed by 7 digits, e.g. ABC1234567' : undefined}
+          placeholder={['voter_id', 'voterid'].includes(String(field.key || '').toLowerCase()) ? 'ABC1234567' : (field.placeholder || `${field.label} दर्ज करें`)}
           value={value}
           onChange={handleChange}
           readOnly={field.key === 'mobile' && Boolean(value && user?.mobile)}
