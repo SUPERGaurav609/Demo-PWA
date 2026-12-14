@@ -22,6 +22,7 @@ export default function VoterListPage() {
   const [limit, setLimit] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+  const [selectedVoter, setSelectedVoter] = useState(null);
 
   const loadVoters = useCallback(async () => {
     setLoading(true);
@@ -162,7 +163,7 @@ export default function VoterListPage() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {voters.map((v) => (
-                    <tr key={v._id} className="hover:bg-orange-50/30 transition-colors">
+                    <tr key={v._id} onClick={() => setSelectedVoter(v)} className="hover:bg-orange-50/30 transition-colors cursor-pointer" title="View voter details">
                       <td className="py-2.5 px-3.5 font-mono font-bold text-orange-700">{v.epicNumber}</td>
                       <td className="py-2.5 px-3.5 font-bold text-gray-900">{v.name}</td>
                       <td className="py-2.5 px-3.5 text-gray-600">{v.fatherOrHusbandName || '—'}</td>
@@ -228,6 +229,28 @@ export default function VoterListPage() {
           )}
         </div>
       </div>
+
+      {selectedVoter && (
+        <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setSelectedVoter(null)}>
+          <section className="bg-white w-full sm:max-w-lg max-h-[88vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <div><p className="text-[11px] uppercase font-bold tracking-wider text-orange-600">Voter details</p><h2 className="text-xl font-extrabold text-gray-900">{selectedVoter.name || 'Voter'}</h2></div>
+              <button onClick={() => setSelectedVoter(null)} className="w-9 h-9 rounded-full bg-gray-100 text-gray-600 text-xl" aria-label="Close">×</button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                ['EPIC / Voter ID', selectedVoter.epicNumber], ['Guardian', selectedVoter.fatherOrHusbandName],
+                ['Age', selectedVoter.age], ['Gender', selectedVoter.gender], ['Mobile', selectedVoter.mobile],
+                ['Address', selectedVoter.address], ['Constituency', selectedVoter.constituency],
+                ['Booth', selectedVoter.boothNumber], ['Ward', selectedVoter.ward],
+              ].filter(([, value]) => value !== null && value !== undefined && String(value).trim()).map(([label, value]) => (
+                <div key={label} className="rounded-xl bg-gray-50 p-3"><p className="text-[11px] text-gray-500">{label}</p><p className="text-sm font-semibold text-gray-900 break-words">{value}</p></div>
+              ))}
+            </div>
+            {selectedVoter.workHistory?.length > 0 && <div className="mt-5"><h3 className="font-extrabold text-gray-900 mb-2">Work history</h3><div className="space-y-2">{selectedVoter.workHistory.map((work, index) => <div key={work._id || index} className="rounded-xl border border-gray-100 p-3"><p className="font-bold text-sm">{work.title || 'Work'}</p><p className="text-xs text-gray-600 mt-1">{[work.description, work.department, work.status].filter(Boolean).join(' · ')}</p></div>)}</div></div>}
+          </section>
+        </div>
+      )}
 
       <BottomNav />
     </div>

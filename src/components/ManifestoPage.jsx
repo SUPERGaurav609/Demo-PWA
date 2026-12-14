@@ -30,6 +30,8 @@ export default function ManifestoPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [items, setItems] = useState([]);
   const [expandedId, setExpandedId] = useState(null);
+  const [selectedManifesto, setSelectedManifesto] = useState(null);
+  const [loadingManifesto, setLoadingManifesto] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const tabsRef = useRef(null);
 
@@ -158,6 +160,24 @@ export default function ManifestoPage() {
       text: text,
       url: window.location.href
     });
+  };
+
+  const openManifestoDetails = async (item) => {
+    setSelectedManifesto(item);
+    const id = item?.id;
+    if (!id || typeof id === 'number') return;
+    setLoadingManifesto(true);
+    try {
+      const response = await api.getManifestoById(id);
+      const fullItem = response?.data || response;
+      if (fullItem && typeof fullItem === 'object') {
+        setSelectedManifesto((current) => current?.id === id ? { ...current, ...fullItem } : current);
+      }
+    } catch (error) {
+      console.warn('Could not load manifesto details:', error);
+    } finally {
+      setLoadingManifesto(false);
+    }
   };
 
   return (
@@ -352,6 +372,13 @@ export default function ManifestoPage() {
                       {item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Official Promise'}
                     </span>
                     <button
+                      onClick={() => openManifestoDetails(item)}
+                      className="text-[11px] font-bold text-gray-700 hover:text-gray-900 flex items-center gap-1"
+                    >
+                      <HiDocumentText className="w-3.5 h-3.5" />
+                      <span>View details</span>
+                    </button>
+                    <button
                       onClick={() => handleShare(item)}
                       className="text-[11px] font-bold text-gray-500 hover:text-gray-800 flex items-center gap-1"
                     >
@@ -378,6 +405,20 @@ export default function ManifestoPage() {
         </div>
 
       </div>
+
+      {selectedManifesto && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setSelectedManifesto(null)}>
+          <section className="bg-white w-full sm:max-w-2xl max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 mb-4"><div><p className="text-[11px] uppercase font-bold tracking-wider" style={{ color: primaryColor }}>{selectedManifesto.category}</p><h2 className="text-xl font-extrabold text-gray-900">{selectedManifesto.title}</h2></div><button onClick={() => setSelectedManifesto(null)} className="w-9 h-9 rounded-full bg-gray-100 text-gray-600 text-xl" aria-label="Close">×</button></div>
+            {selectedManifesto.coverImageUrl && <img src={selectedManifesto.coverImageUrl} alt={selectedManifesto.title} className="w-full max-h-72 object-cover rounded-2xl mb-4" />}
+            {loadingManifesto && <p className="text-xs text-gray-500 mb-2">Loading full details…</p>}
+            {selectedManifesto.description && <p className="text-sm leading-relaxed text-gray-700 whitespace-pre-line">{selectedManifesto.description}</p>}
+            {selectedManifesto.points?.length > 0 && <div className="mt-4 space-y-2">{selectedManifesto.points.map((point, index) => <p key={index} className="text-sm text-gray-800 flex gap-2"><HiCheckCircle className="w-5 h-5 shrink-0" style={{ color: primaryColor }} />{point}</p>)}</div>}
+            {selectedManifesto.images?.length > 0 && <div className="mt-4 flex gap-2 overflow-x-auto">{selectedManifesto.images.map((image, index) => <img key={index} src={image} alt="Manifesto attachment" className="w-36 h-28 rounded-xl object-cover shrink-0" />)}</div>}
+            <div className="flex flex-wrap gap-2 mt-5">{(selectedManifesto.pdfUrl || selectedManifesto.fileUrl) && <button onClick={() => handleDownload(selectedManifesto)} className="px-4 py-2 rounded-xl bg-orange-50 text-orange-700 font-bold text-sm">Open / download PDF</button>}<button onClick={() => handleShare(selectedManifesto)} className="px-4 py-2 rounded-xl bg-gray-100 text-gray-700 font-bold text-sm">Share</button></div>
+          </section>
+        </div>
+      )}
 
       <BottomNav />
     </div>

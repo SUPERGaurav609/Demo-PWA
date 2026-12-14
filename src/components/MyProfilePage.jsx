@@ -798,6 +798,7 @@ export default function MyProfilePage() {
 
           {/* Logout Action */}
           {isLoggedIn && (
+            <>
             <button
               onClick={handleLogout}
               className="w-full py-3.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-2xl text-xs font-black shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2 mt-2 mb-6"
@@ -805,6 +806,8 @@ export default function MyProfilePage() {
               <HiArrowRightOnRectangle className="w-4 h-4 stroke-[2.5]" />
               <span>Sign Out / Log Out</span>
             </button>
+            <a href="https://digicoders.in" target="_blank" rel="noreferrer" className="block text-center text-xs font-semibold text-gray-500 underline underline-offset-2 -mt-3 mb-6">Digicoders Technologies</a>
+            </>
           )}
         </div>
 

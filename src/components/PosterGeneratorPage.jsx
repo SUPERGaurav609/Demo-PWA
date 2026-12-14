@@ -7,8 +7,9 @@ import { useTenant } from '../context/TenantContext';
 import { useLanguage } from '../context/LanguageContext';
 import { api } from '../services/api';
 import { storage } from '../services/storage';
+import { posterLibrary } from '../services/posterLibrary';
 import { getMediaUrl } from '../utils/mediaUrl';
-import { shareContent, downloadMedia } from '../utils/shareAndDownload';
+import { downloadMedia } from '../utils/shareAndDownload';
 import { toast } from 'react-toastify';
 import { 
   HiArrowLeft, 
@@ -78,6 +79,7 @@ export default function PosterGeneratorPage() {
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
   const customBgInputRef = useRef(null);
+  const templateInputRef = useRef(null);
   const inlineInputRef = useRef(null);
 
   // Background Image
@@ -89,13 +91,15 @@ export default function PosterGeneratorPage() {
   
   // Canva Selection & Editing State
   const [activeElement, setActiveElement] = useState(null); // { type: 'text' | 'photo', id }
+  const [selectedElements, setSelectedElements] = useState([]);
   const [editingTextId, setEditingTextId] = useState(null); // When user is actively typing directly into canvas text
   const [showColorPicker, setShowColorPicker] = useState(false);
 
   // Dragging Refs
   const isDraggingRef = useRef(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
-  const elementStartPosRef = useRef({ x: 0, y: 0 });
+  const dragGroupStartRef = useRef([]);
+  const resizeRef = useRef(null);
 
   // Quick Inputs (synced with default template texts)
   const [userName, setUserName] = useState('');
@@ -120,8 +124,15 @@ export default function PosterGeneratorPage() {
   // Initial Setup
   useEffect(() => {
     // Load Saved Posters & Uploads from storage
-    setSavedPosters(storage.getSavedPosters());
-    setSavedUploads(storage.getSavedUploads());
+    posterLibrary.syncWorkspace()
+      .then(({ posters, uploads }) => {
+        setSavedPosters(posters);
+        setSavedUploads(uploads);
+      })
+      .catch(() => {
+        posterLibrary.getPosters().then(setSavedPosters);
+        posterLibrary.getUploads().then(setSavedUploads);
+      });
 
     const user = storage.getUser() || {};
     const name = user.name || '';
@@ -377,6 +388,7 @@ export default function PosterGeneratorPage() {
 
     setTextElements(prev => [...prev, newElement]);
     setActiveElement({ type: 'text', id: newElement.id });
+    setSelectedElements([{ type: 'text', id: newElement.id }]);
     setEditingTextId(newElement.id);
     toast.success(language === 'en' ? 'Text added! Type directly on banner.' : 'टेक्स्ट जोड़ा गया! सीधे बैनर पर टाइप करें।');
   };
@@ -395,6 +407,7 @@ export default function PosterGeneratorPage() {
       };
       setTextElements(prev => [...prev, dup]);
       setActiveElement({ type: 'text', id: dup.id });
+      setSelectedElements([{ type: 'text', id: dup.id }]);
       toast.success(language === 'en' ? 'Text duplicated!' : 'टेक्स्ट कॉपी हो गया!');
     } else if (activeElement.type === 'photo') {
       const original = photos.find(p => p.id === activeElement.id);
@@ -407,6 +420,7 @@ export default function PosterGeneratorPage() {
       };
       setPhotos(prev => [...prev, dup]);
       setActiveElement({ type: 'photo', id: dup.id });
+      setSelectedElements([{ type: 'photo', id: dup.id }]);
       toast.success(language === 'en' ? 'Photo duplicated!' : 'फोटो कॉपी हो गई!');
     }
   };
@@ -420,6 +434,40 @@ export default function PosterGeneratorPage() {
       setTextElements(prev => prev.filter(tEl => tEl.id !== activeElement.id));
       toast.info(language === 'en' ? 'Text deleted' : 'टेक्स्ट हटाया गया');
     }
+    setActiveElement(null);
+    setSelectedElements([]);
+    setEditingTextId(null);
+  };
+
+  const handleDuplicateSelection = () => {
+    const selection = selectedElements.length ? selectedElements : (activeElement ? [activeElement] : []);
+    if (selection.length < 2) return handleDuplicateActive();
+    const copies = selection.map((item, index) => {
+      const original = item.type === 'photo'
+        ? photos.find(photo => photo.id === item.id)
+        : textElements.find(text => text.id === item.id);
+      return original ? {
+        ...original,
+        _elementType: item.type,
+        id: `${item.type}-${Date.now()}-${index}`,
+        x: Math.min(original.x + 5, 95),
+        y: Math.min(original.y + 5, 95),
+      } : null;
+    }).filter(Boolean);
+    setPhotos(prev => [...prev, ...copies.filter(item => item._elementType === 'photo').map(({ _elementType, ...item }) => item)]);
+    setTextElements(prev => [...prev, ...copies.filter(item => item._elementType === 'text').map(({ _elementType, ...item }) => item)]);
+    const next = copies.map(item => ({ type: item._elementType, id: item.id }));
+    setSelectedElements(next);
+    setActiveElement(next[0] || null);
+  };
+
+  const handleDeleteSelection = () => {
+    if (selectedElements.length < 2) return handleDeleteActive();
+    const photoIds = selectedElements.filter(item => item.type === 'photo').map(item => item.id);
+    const textIds = selectedElements.filter(item => item.type === 'text').map(item => item.id);
+    setPhotos(prev => prev.filter(photo => !photoIds.includes(photo.id)));
+    setTextElements(prev => prev.filter(text => !textIds.includes(text.id)));
+    setSelectedElements([]);
     setActiveElement(null);
     setEditingTextId(null);
   };
@@ -477,8 +525,9 @@ export default function PosterGeneratorPage() {
         savedAt: new Date().toISOString()
       };
 
-      const updatedList = storage.savePoster(posterRecord);
-      setSavedPosters(updatedList);
+      await posterLibrary.savePoster(posterRecord);
+      const { posters } = await posterLibrary.syncWorkspace();
+      setSavedPosters(posters);
       setCurrentPosterId(newPosterId);
       
       // Auto-switch to My Templates tab so user sees the new entry right away!
@@ -513,14 +562,15 @@ export default function PosterGeneratorPage() {
 
     setExportedImageUrl(null);
     setActiveElement(null);
+    setSelectedElements([]);
     setEditingTextId(null);
     toast.success(language === 'en' ? 'Poster loaded successfully!' : 'पोस्टर लोड हो गया!');
   };
 
   // 🌟 Delete Saved Poster
-  const handleDeleteSavedPoster = (e, id) => {
+  const handleDeleteSavedPoster = async (e, id) => {
     e.stopPropagation();
-    const updated = storage.deleteSavedPoster(id);
+    const updated = await posterLibrary.deletePoster(id);
     setSavedPosters(updated);
     if (currentPosterId === id) {
       setCurrentPosterId(null);
@@ -542,13 +592,14 @@ export default function PosterGeneratorPage() {
     };
     setPhotos(prev => [...prev, newPhoto]);
     setActiveElement({ type: 'photo', id: newPhoto.id });
+    setSelectedElements([{ type: 'photo', id: newPhoto.id }]);
     toast.success(language === 'en' ? 'Photo added to canvas!' : 'फोटो जोड़ी गई!');
   };
 
   // 🌟 Delete Reusable Upload from Library
-  const handleDeleteSavedUpload = (e, id) => {
+  const handleDeleteSavedUpload = async (e, id) => {
     e.stopPropagation();
-    const updated = storage.deleteSavedUpload(id);
+    const updated = await posterLibrary.deleteUpload(id);
     setSavedUploads(updated);
     toast.info(language === 'en' ? 'Photo removed from library' : 'फोटो गैलरी से हटा दी गई');
   };
@@ -558,7 +609,7 @@ export default function PosterGeneratorPage() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const src = reader.result;
       const newPhoto = {
         id: `photo-${Date.now()}`,
@@ -572,13 +623,15 @@ export default function PosterGeneratorPage() {
       };
       setPhotos(prev => [...prev, newPhoto]);
       setActiveElement({ type: 'photo', id: newPhoto.id });
+      setSelectedElements([{ type: 'photo', id: newPhoto.id }]);
       
       // Also persist to Reusable Uploads Library
-      const updatedUploads = storage.addSavedUpload({
+      await posterLibrary.saveUpload({
         id: `upload-${Date.now()}`,
         name: file.name || 'Photo',
         src
       });
+      const { uploads: updatedUploads } = await posterLibrary.syncWorkspace();
       setSavedUploads(updatedUploads);
 
       toast.success(language === 'en' ? 'Photo added & saved to Uploads!' : 'फोटो जोड़ी गई और अपलोड्स में सेव हो गई!');
@@ -592,18 +645,20 @@ export default function PosterGeneratorPage() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       const src = reader.result;
       setBgImage(src);
       setSelectedTemplate(null);
       setExportedImageUrl(null);
 
       // Also persist to Reusable Uploads Library
-      const updatedUploads = storage.addSavedUpload({
+      await posterLibrary.saveUpload({
         id: `upload-${Date.now()}`,
         name: file.name || 'Background Image',
+        kind: 'template',
         src
       });
+      const { uploads: updatedUploads } = await posterLibrary.syncWorkspace();
       setSavedUploads(updatedUploads);
 
       toast.success(language === 'en' ? 'Custom background set & saved to Uploads!' : 'कस्टम बैकग्राउंड सेट और अपलोड्स में सेव हुआ!');
@@ -615,42 +670,80 @@ export default function PosterGeneratorPage() {
   // Dragging logic
   const handlePointerDown = (e, type, id) => {
     e.stopPropagation();
-    setActiveElement({ type, id });
-    if (type === 'text') {
-      setEditingTextId(id);
-    } else {
-      setEditingTextId(null);
-    }
+    const target = { type, id };
+    const multiSelect = e.shiftKey || e.ctrlKey || e.metaKey;
+    const nextSelection = multiSelect
+      ? (selectedElements.some(item => item.type === type && item.id === id)
+          ? selectedElements.filter(item => !(item.type === type && item.id === id))
+          : [...selectedElements, target])
+      : [target];
+    const effectiveSelection = nextSelection.length ? nextSelection : [target];
+    setSelectedElements(effectiveSelection);
+    setActiveElement(target);
+    setEditingTextId(null);
     isDraggingRef.current = true;
     dragStartRef.current = { x: e.clientX, y: e.clientY };
+    dragGroupStartRef.current = effectiveSelection.map(item => {
+      const element = item.type === 'photo'
+        ? photos.find(photo => photo.id === item.id)
+        : textElements.find(text => text.id === item.id);
+      return element ? { ...item, x: element.x, y: element.y } : null;
+    }).filter(Boolean);
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+  };
 
-    if (type === 'photo') {
-      const item = photos.find(p => p.id === id);
-      if (item) elementStartPosRef.current = { x: item.x, y: item.y };
-    } else {
-      const item = textElements.find(tEl => tEl.id === id);
-      if (item) elementStartPosRef.current = { x: item.x, y: item.y };
-    }
+  const handleResizeStart = (e, type, id) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setActiveElement({ type, id });
+    setSelectedElements([{ type, id }]);
+    setEditingTextId(null);
+    const element = type === 'photo' ? photos.find(photo => photo.id === id) : textElements.find(text => text.id === id);
+    if (!element) return;
+    resizeRef.current = {
+      type, id, startX: e.clientX, startY: e.clientY,
+      size: type === 'photo' ? element.size : element.fontSize,
+    };
+    isDraggingRef.current = true;
+    dragStartRef.current = { x: e.clientX, y: e.clientY };
+    try { canvasRef.current?.setPointerCapture(e.pointerId); } catch (_) {}
   };
 
   const handlePointerMove = (e) => {
     if (!isDraggingRef.current || !activeElement || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
+    if (resizeRef.current) {
+      const resize = resizeRef.current;
+      const delta = Math.max(e.clientX - resize.startX, e.clientY - resize.startY);
+      if (resize.type === 'photo') {
+        const size = Math.min(480, Math.max(30, resize.size + delta * 2));
+        setPhotos(prev => prev.map(photo => photo.id === resize.id ? { ...photo, size } : photo));
+      } else {
+        const fontSize = Math.min(96, Math.max(10, resize.size + delta * 0.35));
+        setTextElements(prev => prev.map(text => text.id === resize.id ? { ...text, fontSize } : text));
+      }
+      return;
+    }
     const deltaX = ((e.clientX - dragStartRef.current.x) / rect.width) * 100;
     const deltaY = ((e.clientY - dragStartRef.current.y) / rect.height) * 100;
-
-    const newX = Math.min(Math.max(elementStartPosRef.current.x + deltaX, 5), 95);
-    const newY = Math.min(Math.max(elementStartPosRef.current.y + deltaY, 5), 95);
-
-    if (activeElement.type === 'photo') {
-      setPhotos(prev => prev.map(p => p.id === activeElement.id ? { ...p, x: newX, y: newY } : p));
-    } else {
-      setTextElements(prev => prev.map(tEl => tEl.id === activeElement.id ? { ...tEl, x: newX, y: newY } : tEl));
-    }
+    const moved = dragGroupStartRef.current.map(item => ({
+      ...item,
+      x: Math.min(Math.max(item.x + deltaX, 2), 98),
+      y: Math.min(Math.max(item.y + deltaY, 2), 98),
+    }));
+    setPhotos(prev => prev.map(photo => {
+      const position = moved.find(item => item.type === 'photo' && item.id === photo.id);
+      return position ? { ...photo, x: position.x, y: position.y } : photo;
+    }));
+    setTextElements(prev => prev.map(text => {
+      const position = moved.find(item => item.type === 'text' && item.id === text.id);
+      return position ? { ...text, x: position.x, y: position.y } : text;
+    }));
   };
 
   const handlePointerUp = () => {
     isDraggingRef.current = false;
+    resizeRef.current = null;
   };
 
   const handleRatioChange = (ratioId) => {
@@ -664,10 +757,6 @@ export default function PosterGeneratorPage() {
     if (!customWidth) setIsExporting(true);
 
     try {
-      setActiveElement(null);
-      setEditingTextId(null);
-      await new Promise(r => setTimeout(r, 60));
-
       const ratioConfig = currentRatioObj;
       const targetWidth = customWidth ? customWidth : ratioConfig.width;
       const targetHeight = customWidth ? Math.round(customWidth * (ratioConfig.height / ratioConfig.width)) : ratioConfig.height;
@@ -882,11 +971,24 @@ export default function PosterGeneratorPage() {
       url = await renderCanvasToImage();
     }
     if (url) {
-      shareContent({
-        title: `${leaderName || appTitle} Poster`,
-        text: `${userName ? `${userName} - ${userDesignation}` : (leaderName || 'Poster')}`,
-        url: window.location.pathname
-      });
+      const filename = `poster-${selectedRatio.replace(':', 'x')}-${Date.now()}.png`;
+      try {
+        const blob = await (await fetch(url)).blob();
+        const file = new File([blob], filename, { type: blob.type || 'image/png' });
+        if (navigator.share && navigator.canShare?.({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `${leaderName || appTitle} Poster`,
+            text: `${userName ? `${userName} - ${userDesignation}` : (leaderName || 'Poster')}`,
+          });
+          return;
+        }
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+        console.warn('Image share unavailable; downloading poster instead:', error);
+      }
+      await downloadMedia(url, filename);
+      toast.info(language === 'en' ? 'Poster downloaded. Attach it to a post in your social app.' : 'पोस्टर डाउनलोड हो गया। इसे अपने सोशल ऐप में पोस्ट के साथ जोड़ें।');
     }
   };
 
@@ -991,7 +1093,7 @@ export default function PosterGeneratorPage() {
                 </div>
               </button>
 
-              {/* Option 4: Share Poster */}
+              {/* Share the exported poster image */}
               <button
                 onClick={() => {
                   setShowDownloadMenu(false);
@@ -1003,7 +1105,7 @@ export default function PosterGeneratorPage() {
                   <HiShare className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="font-extrabold text-slate-900">{language === 'en' ? 'Share Poster' : 'Share Poster (शेयर करें)'}</p>
+                  <p className="font-extrabold text-slate-900">{language === 'en' ? 'Post / Share Image' : 'पोस्ट / इमेज शेयर करें'}</p>
                   <p className="text-[0.6rem] text-slate-500">WhatsApp, Facebook & more</p>
                 </div>
               </button>
@@ -1057,8 +1159,11 @@ export default function PosterGeneratorPage() {
             ref={canvasRef}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onClick={() => {
+            onPointerCancel={handlePointerUp}
+            onClick={(event) => {
+              if (event.target !== event.currentTarget) return;
               setActiveElement(null);
+              setSelectedElements([]);
               setEditingTextId(null);
               setShowColorPicker(false);
             }}
@@ -1073,7 +1178,7 @@ export default function PosterGeneratorPage() {
                 crossOrigin="anonymous"
               />
             ) : (
-              <div className="text-center p-6 text-slate-400">
+              <div className="text-center p-6 text-slate-400 pointer-events-none">
                 <HiPhoto className="w-12 h-12 mx-auto mb-2 opacity-50" />
                 <p className="text-xs font-bold">{t('canvasSelectTemplateHint')}</p>
               </div>
@@ -1081,7 +1186,7 @@ export default function PosterGeneratorPage() {
 
             {/* Photos Layer with Canva-style bounding box */}
             {photos.map((photo) => {
-              const isSelected = activeElement?.type === 'photo' && activeElement?.id === photo.id;
+              const isSelected = selectedElements.some(item => item.type === 'photo' && item.id === photo.id);
               return (
                 <div
                   key={photo.id}
@@ -1096,20 +1201,23 @@ export default function PosterGeneratorPage() {
                   }}
                   className={`absolute cursor-move select-none z-10 transition-transform active:scale-105 ${
                     photo.shape === 'circle' ? 'rounded-full' : (photo.shape === 'square' ? 'rounded-none' : 'rounded-2xl')
-                  } overflow-hidden ${photo.border ? 'border-2' : ''} ${
+                  } ${photo.border ? 'border-2' : ''} ${
                     isSelected ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-white shadow-xl' : 'shadow-md'
                   }`}
                 >
                   <img 
                     src={photo.src} 
                     alt="User Upload" 
-                    className="w-full h-full object-cover pointer-events-none"
+                    className={`w-full h-full object-cover pointer-events-none ${photo.shape === 'circle' ? 'rounded-full' : (photo.shape === 'square' ? 'rounded-none' : 'rounded-2xl')}`}
                     crossOrigin="anonymous"
                   />
 
                   {/* Canva selection indicator */}
                   {isSelected && (
-                    <div className="absolute inset-0 border-2 border-dashed border-blue-400 pointer-events-none rounded-inherit" />
+                    <>
+                      <div className="absolute inset-0 border-2 border-dashed border-blue-400 pointer-events-none rounded-inherit" />
+                      <button type="button" onPointerDown={(event) => handleResizeStart(event, 'photo', photo.id)} className="absolute -right-2 -bottom-2 z-30 w-4 h-4 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize" aria-label="Resize photo" />
+                    </>
                   )}
                 </div>
               );
@@ -1117,7 +1225,7 @@ export default function PosterGeneratorPage() {
 
             {/* Text Elements Layer with Canva-style inline typing & bounding box */}
             {textElements.map((txt) => {
-              const isSelected = activeElement?.type === 'text' && activeElement?.id === txt.id;
+              const isSelected = selectedElements.some(item => item.type === 'text' && item.id === txt.id);
               const isEditingThis = editingTextId === txt.id;
 
               return (
@@ -1127,6 +1235,7 @@ export default function PosterGeneratorPage() {
                   onDoubleClick={(e) => {
                     e.stopPropagation();
                     setActiveElement({ type: 'text', id: txt.id });
+                    setSelectedElements([{ type: 'text', id: txt.id }]);
                     setEditingTextId(txt.id);
                   }}
                   style={{
@@ -1149,10 +1258,13 @@ export default function PosterGeneratorPage() {
                     <input
                       ref={inlineInputRef}
                       type="text"
+                      onPointerDown={(event) => event.stopPropagation()}
                       value={txt.text}
                       onChange={(e) => {
                         const val = e.target.value;
                         setTextElements(prev => prev.map(tEl => tEl.id === txt.id ? { ...tEl, text: val } : tEl));
+                        if (txt.id === 'name-txt') setUserName(val);
+                        if (txt.id === 'desig-txt') setUserDesignation(val);
                       }}
                       onBlur={() => setEditingTextId(null)}
                       onKeyDown={(e) => {
@@ -1178,7 +1290,7 @@ export default function PosterGeneratorPage() {
                       <div className="absolute -top-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 rounded-full shadow-xs pointer-events-none" />
                       <div className="absolute -top-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 rounded-full shadow-xs pointer-events-none" />
                       <div className="absolute -bottom-1.5 -left-1.5 w-3 h-3 bg-white border-2 border-blue-500 rounded-full shadow-xs pointer-events-none" />
-                      <div className="absolute -bottom-1.5 -right-1.5 w-3 h-3 bg-white border-2 border-blue-500 rounded-full shadow-xs pointer-events-none" />
+                      <button type="button" onPointerDown={(event) => handleResizeStart(event, 'text', txt.id)} className="absolute -right-2 -bottom-2 z-30 w-4 h-4 rounded-full bg-white border-2 border-blue-500 shadow cursor-nwse-resize" aria-label="Resize text" />
                     </>
                   )}
                 </div>
@@ -1189,7 +1301,7 @@ export default function PosterGeneratorPage() {
             {activeElement && (
               <div className="absolute top-2.5 left-2.5 bg-slate-900/85 backdrop-blur-md px-2.5 py-1 rounded-full text-[0.62rem] font-bold text-orange-400 border border-orange-500/30 flex items-center gap-1 shadow-sm">
                 <HiArrowsPointingOut className="w-3 h-3" />
-                <span>{language === 'en' ? 'Drag to position • Double-click text to type' : 'खिसकाने के लिए ड्रैग करें • टाइप करने हेतु डबल-क्लिक करें'}</span>
+                <span>{language === 'en' ? 'Drag to move • Shift-click to select a group • Double-click text to type' : 'खींचकर रखें • ग्रुप चुनने के लिए Shift-क्लिक करें • टेक्स्ट लिखने के लिए डबल-क्लिक करें'}</span>
               </div>
             )}
           </div>
@@ -1200,6 +1312,11 @@ export default function PosterGeneratorPage() {
               
               {/* Left Actions: Edit, Size, Color, Badge */}
               <div className="flex items-center gap-1 flex-wrap">
+                {selectedElements.length > 1 && (
+                  <span className="px-2 py-1 rounded-lg bg-blue-600 text-[0.65rem] font-extrabold whitespace-nowrap">
+                    {language === 'en' ? `GROUP • ${selectedElements.length} selected` : `ग्रुप • ${selectedElements.length} चुने`}
+                  </span>
+                )}
                 {activeElement.type === 'text' && (
                   <>
                     <button
@@ -1299,7 +1416,7 @@ export default function PosterGeneratorPage() {
               {/* Right Common Actions: Duplicate, Delete, Done */}
               <div className="flex items-center gap-1">
                 <button
-                  onClick={handleDuplicateActive}
+                  onClick={handleDuplicateSelection}
                   title="Duplicate"
                   className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
                 >
@@ -1307,7 +1424,7 @@ export default function PosterGeneratorPage() {
                 </button>
 
                 <button
-                  onClick={handleDeleteActive}
+                  onClick={handleDeleteSelection}
                   title="Delete"
                   className="p-1.5 rounded-lg bg-red-900/60 hover:bg-red-800 text-red-300 hover:text-white"
                 >
@@ -1384,6 +1501,11 @@ export default function PosterGeneratorPage() {
         {/* Tab 1: Templates Gallery */}
         {activeTab === 'templates' && (
           <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-3 py-2">
+              <span className="text-[0.68rem] font-semibold text-slate-600">{language === 'en' ? 'Use your own image as a poster template' : 'अपनी इमेज को पोस्टर टेम्पलेट बनाएं'}</span>
+              <button type="button" onClick={() => templateInputRef.current?.click()} className="shrink-0 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-[0.68rem] font-bold">{language === 'en' ? 'Upload template' : 'टेम्पलेट अपलोड'}</button>
+              <input ref={templateInputRef} type="file" accept="image/*" onChange={handleCustomBgUpload} className="hidden" />
+            </div>
             {/* Category Filter Chips & Refresh Action */}
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button
@@ -1565,7 +1687,7 @@ export default function PosterGeneratorPage() {
                     return (
                       <div 
                         key={p.id || pIdx}
-                        onClick={() => setActiveElement({ type: 'photo', id: p.id })}
+                        onClick={() => { setActiveElement({ type: 'photo', id: p.id }); setSelectedElements([{ type: 'photo', id: p.id }]); }}
                         className={`relative w-14 h-14 rounded-xl overflow-hidden border-2 cursor-pointer shrink-0 transition-all ${
                           isCur ? 'border-orange-500 ring-2 ring-orange-200 scale-105' : 'border-slate-200 hover:border-slate-300'
                         }`}
@@ -1624,14 +1746,14 @@ export default function PosterGeneratorPage() {
                   </span>
                   <div className="flex items-center gap-1">
                     <button
-                      onClick={handleDuplicateActive}
+                      onClick={handleDuplicateSelection}
                       className="p-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700"
                       title={language === 'en' ? 'Duplicate' : 'कॉपी करें'}
                     >
                       <HiDocumentDuplicate className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={handleDeleteActive}
+                      onClick={handleDeleteSelection}
                       className="p-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
                       title={language === 'en' ? 'Delete' : 'हटाएं'}
                     >
@@ -1760,34 +1882,9 @@ export default function PosterGeneratorPage() {
               </div>
             </div>
 
-            {/* Default Name & Designation Quick Fields */}
-            <div className="pt-2 border-t border-slate-100 grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[0.68rem] font-bold text-slate-600 block mb-1">
-                  {language === 'en' ? 'Your Name' : 'आपका नाम'}
-                </label>
-                <input 
-                  type="text" 
-                  value={userName}
-                  onChange={(e) => updateUserNameText(e.target.value)}
-                  placeholder={language === 'en' ? 'Enter name' : 'अपना नाम दर्ज करें'}
-                  className="w-full h-9 bg-slate-50 border border-slate-200 rounded-xl px-2.5 text-xs font-bold text-slate-800 outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-[0.68rem] font-bold text-slate-600 block mb-1">
-                  {language === 'en' ? 'Designation / Title' : 'पद / विवरण'}
-                </label>
-                <input 
-                  type="text" 
-                  value={userDesignation}
-                  onChange={(e) => updateUserDesignationText(e.target.value)}
-                  placeholder={language === 'en' ? 'e.g. Supporter' : 'उदा. शुभचिंतक'}
-                  className="w-full h-9 bg-slate-50 border border-slate-200 rounded-xl px-2.5 text-xs font-bold text-slate-800 outline-none"
-                />
-              </div>
-            </div>
+            <p className="text-[0.68rem] text-slate-500 border-t border-slate-100 pt-2">
+              {language === 'en' ? 'Double-click any text on the poster to type directly. Shift-click elements to select and move them as a group.' : 'पोस्टर के टेक्स्ट पर डबल-क्लिक करके वहीं लिखें। कई एलिमेंट साथ चुनने के लिए Shift दबाकर क्लिक करें।'}
+            </p>
 
           </div>
         )}
@@ -1824,7 +1921,7 @@ export default function PosterGeneratorPage() {
                   return (
                     <div 
                       key={p.id || pIdx}
-                      onClick={() => setActiveElement({ type: 'photo', id: p.id })}
+                      onClick={() => { setActiveElement({ type: 'photo', id: p.id }); setSelectedElements([{ type: 'photo', id: p.id }]); }}
                       className={`relative w-14 h-14 rounded-xl overflow-hidden border-2 cursor-pointer shrink-0 transition-all ${
                         isCur ? 'border-orange-500 ring-2 ring-orange-200 scale-105' : 'border-slate-200 hover:border-slate-300'
                       }`}
@@ -1848,14 +1945,14 @@ export default function PosterGeneratorPage() {
                   </span>
                   <div className="flex items-center gap-1">
                     <button
-                      onClick={handleDuplicateActive}
+                      onClick={handleDuplicateSelection}
                       className="p-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-700"
                       title={language === 'en' ? 'Duplicate' : 'कॉपी करें'}
                     >
                       <HiDocumentDuplicate className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={handleDeleteActive}
+                      onClick={handleDeleteSelection}
                       className="p-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-600"
                       title={language === 'en' ? 'Delete' : 'हटाएं'}
                     >

@@ -501,6 +501,10 @@ class ApiClient {
     });
   }
 
+  getManifestoById(id) {
+    return this.request(`/manifesto/${encodeURIComponent(id)}`, { method: 'GET' });
+  }
+
   getManifestoCategories() {
     return this.request('/manifesto/categories', {
       method: 'GET',
