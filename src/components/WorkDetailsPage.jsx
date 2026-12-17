@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { HiArrowLeft } from 'react-icons/hi2';
 import { toast } from 'react-toastify';
@@ -7,6 +7,117 @@ import { api } from '../services/api';
 import { useTenant } from '../context/TenantContext';
 import { getMediaUrl } from '../utils/mediaUrl';
 import { shareContent } from '../utils/shareAndDownload';
+
+function WorkPdf({ id }) {
+  const [status, setStatus] = useState('loading');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const photoInput = useRef(null);
+  const path = '/works/' + id + '/pdf/';
+  const token = api.getToken();
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    api.request(path + 'status', { method: 'GET' })
+      .then(data => { if (active) setStatus(data.status); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [path, token]);
+
+  async function handleClick() {
+    setBusy(true);
+    setError('');
+    try {
+      if (status === 'ready' || status === 'approved') {
+        const { pdf } = await api.request(path + 'download', { method: 'POST' });
+        const link = document.createElement('a');
+        link.href = 'data:application/pdf;base64,' + pdf;
+        link.download = 'work-' + id + '.pdf';
+        link.click();
+        setStatus('issued');
+      } else {
+        setBusy(false);
+        photoInput.current?.click();
+      }
+    } catch (err) {
+      setError(err.message);
+      setStatus('loading');
+      setBusy(false);
+    }
+  }
+
+  async function submitVerification(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) { setBusy(false); return; }
+    try {
+      const livePhotoData = await compressPhoto(file);
+      const position = await new Promise((resolve, reject) => {
+        if (!navigator.geolocation) return reject(new Error('Location is not available on this device'));
+        navigator.geolocation.getCurrentPosition(resolve, () => reject(new Error('Allow location access to download the PDF')), {
+          enableHighAccuracy: true, timeout: 20000, maximumAge: 0,
+        });
+      });
+      const data = await api.request(path + 'request', { method: 'POST', body: {
+        livePhotoData,
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracyMeters: position.coords.accuracy,
+      }});
+      setStatus(data.status);
+      if (data.status === 'ready' || data.status === 'approved') {
+        const { pdf } = await api.request(path + 'download', { method: 'POST' });
+        const link = document.createElement('a');
+        link.href = 'data:application/pdf;base64,' + pdf;
+        link.download = 'work-' + id + '.pdf';
+        link.click();
+        setStatus('issued');
+      }
+    } catch (err) {
+      setError(err.message);
+      setStatus('loading');
+    } finally { setBusy(false); }
+  }
+
+  if (status === 'disabled') return null;
+  return (
+    <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm">
+      <h3 className="font-bold">Development report PDF</h3>
+      <p className="mt-1 text-xs text-slate-600">
+        {token ? 'PDF downloads start immediately when enabled. Your name, mobile, voter ID, location and live photo are shared with the area admin and assigned category staff.' : 'Sign in with a voter ID to download.'}
+      </p>
+      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+      {token && <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <span role="status" className="text-xs font-semibold capitalize">{status === 'none' || status === 'loading' ? '' : status}</span>
+        <button disabled={busy} onClick={handleClick} className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+          {busy ? 'Please wait...' : ['ready', 'approved'].includes(status) ? 'Download PDF' : 'Verify and download PDF'}
+        </button>
+      </div>}
+      <input ref={photoInput} type="file" accept="image/*" capture="user" className="hidden" onChange={submitVerification} />
+    </section>
+  );
+}
+
+async function compressPhoto(file) {
+  const source = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = reject;
+    element.src = source;
+  });
+  const scale = Math.min(1, 900 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(image.width * scale);
+  canvas.height = Math.round(image.height * scale);
+  canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.58);
+}
 
 export default function WorkDetailsPage() {
   const { id } = useParams();
@@ -179,13 +290,18 @@ export default function WorkDetailsPage() {
             </svg>
             <span>{work.location || work.area?.name || 'Local Area'}</span>
           </div>
-          {work.startDate && (
-            <div className="flex items-center gap-2 text-xs font-semibold text-gray-600">
-              <svg className="w-4 h-4 shrink-0" style={{ color: primaryColor }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              <span>Started: {new Date(work.startDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-            </div>
+          {(work.complaintDate || work.startDate || work.endDate) && (
+            <dl className="space-y-2 border-t border-gray-100 pt-3 text-xs">
+              {[
+                ...(work.complaintDate ? [['Complaint received', work.complaintDate]] : []),
+                ['Work start date', work.startDate], ['Work end date', work.endDate],
+              ].map(([label, date]) => (
+                <div key={label} className="flex justify-between gap-3">
+                  <dt className="text-gray-600">{label}</dt>
+                  <dd className="font-bold">{date ? date.slice(0, 10).split('-').reverse().join('/') : '—'}</dd>
+                </div>
+              ))}
+            </dl>
           )}
         </div>
 
@@ -307,6 +423,7 @@ export default function WorkDetailsPage() {
           </div>
         )}
 
+        {work.pdfEnabled && <WorkPdf key={id} id={id} />}
       </div>
 
       {/* Bottom Share Bar */}

@@ -157,14 +157,8 @@ export default function NewsReelPage() {
         setNews(formatted);
         setCurrentIndex(0);
       } else {
-        setNews(prev => {
-          const merged = new Map();
-          [...formatted, ...prev].forEach((item) => {
-            const key = String(item.id || item.articleUrl || '');
-            if (key && !merged.has(key)) merged.set(key, item);
-          });
-          return [...merged.values()];
-        });
+        setNews(formatted);
+        setCurrentIndex(i => Math.min(i, Math.max(0, formatted.length - 1)));
       }
     } catch (err) {
       console.warn('Error fetching news:', err);

@@ -117,15 +117,7 @@ export default function LatestUpdatesPage() {
         const responseBody = res?.data && !Array.isArray(res.data) ? res.data : res;
         const nextTotalPages = Number(responseBody?.totalPages) || 1;
         if (isCurrentRequest) {
-          setNews((previous) => {
-            if (!quiet) return formatted;
-            const merged = new Map();
-            [...formatted, ...previous].forEach((item) => {
-              const key = String(item.id || item.articleUrl || '');
-              if (key && !merged.has(key)) merged.set(key, item);
-            });
-            return [...merged.values()];
-          });
+          setNews(formatted);
           setTotalPages(nextTotalPages);
           if (!quiet) setPage(1);
         }

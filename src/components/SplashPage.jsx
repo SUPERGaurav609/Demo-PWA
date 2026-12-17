@@ -34,7 +34,7 @@ export default function SplashPage() {
   const activeLeader = activeBranding?.leaderName || leaderName || '';
   const activeTagline = activeBranding?.tagline || tagline || '';
   const activeTitle = activeBranding?.title || activeBranding?.platformName || activeTenant?.title || activeTenant?.name || '';
-  const rawLogo = activeBranding?.logoUrl || activeBranding?.logo || logoUrl || '';
+  const rawLogo = activeBranding?.partyLogoUrl || activeBranding?.logoUrl || activeBranding?.logo || logoUrl || '';
   const resolvedLogo = rawLogo ? getMediaUrl(rawLogo) : null;
 
   // Multi-step splashScreens array support from API
@@ -87,6 +87,9 @@ export default function SplashPage() {
           : '#000000',
       }}
     >
+      {currentMediaUrl && resolvedLogo && (
+        <img src={resolvedLogo} alt="Party logo" className="absolute left-5 top-5 z-30 h-16 w-16 rounded-full bg-white object-contain p-1 shadow-lg" />
+      )}
       {/* Top action bar: "Skip / Open App" button */}
       <div className="absolute top-6 right-6 z-30 flex items-center gap-2">
         <button

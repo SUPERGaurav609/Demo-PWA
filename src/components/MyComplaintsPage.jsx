@@ -71,6 +71,30 @@ export default function MyComplaintsPage() {
     return () => window.removeEventListener('pwa_profile_updated', handleProfileUpdate);
   }, [language]);
 
+  useEffect(() => {
+    const token = new URLSearchParams(window.location.search).get('track');
+    if (!token) return;
+    api.request(`/complaints/track/${encodeURIComponent(token)}`)
+      .then(c => setSelectedComplaint({
+        _id: c._id,
+        id: c.complaintNumber,
+        complaintNumber: c.complaintNumber,
+        title: c.title,
+        category: c.category,
+        area: c.areaId?.name || 'Constituency',
+        description: c.description || '',
+        status: String(c.status || 'Pending').replaceAll('_', ' '),
+        rawStatus: c.status,
+        date: c.createdAt ? new Date(c.createdAt).toLocaleDateString('en-GB') : '',
+        timeline: c.timeline || [],
+        publicRemarks: c.publicRemarks || [],
+        resolutionDetails: c.resolutionDetails || null,
+        resolutionProof: (c.resolutionProof || []).map(getMediaUrl).filter(Boolean),
+        images: [],
+      }))
+      .catch(() => toast.error(language === 'en' ? 'This complaint tracking link is invalid.' : 'शिकायत ट्रैकिंग लिंक मान्य नहीं है।'));
+  }, []);
+
   const fetchMyComplaints = async () => {
     const token = api.getToken() || storage.getToken();
     if (!token) {

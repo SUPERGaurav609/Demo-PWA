@@ -85,7 +85,14 @@ class ApiClient {
     const tenantSlug = this.getTenantSlug();
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
     const separator = cleanEndpoint.includes('?') ? '&' : '?';
-    const url = `${this.baseUrl}${cleanEndpoint}${tenantSlug ? `${separator}tenant=${encodeURIComponent(tenantSlug)}&tenant_slug=${encodeURIComponent(tenantSlug)}` : ''}`;
+    // Local RSS endpoints resolve tenant only from the x-tenant-slug header;
+    // they deliberately reject tenant query overrides to prevent cross-tenant
+    // feed selection. getHeaders() already supplies the trusted tenant header.
+    const isLocalFeed = /^\/(?:api\/news|admin\/rss)(?:\/|$)/.test(cleanEndpoint.split('?')[0]);
+    const tenantQuery = tenantSlug && !isLocalFeed
+      ? `${separator}tenant=${encodeURIComponent(tenantSlug)}&tenant_slug=${encodeURIComponent(tenantSlug)}`
+      : '';
+    const url = `${this.baseUrl}${cleanEndpoint}${tenantQuery}`;
     const isFormData = options.body instanceof FormData;
     const headers = this.getHeaders(options.headers, isFormData);
 

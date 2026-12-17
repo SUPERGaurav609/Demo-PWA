@@ -6,6 +6,7 @@ import { storage } from '../services/storage';
 import { api } from '../services/api';
 import { useTenant } from '../context/TenantContext';
 import { useLanguage } from '../context/LanguageContext';
+import { shareContent, getLiveBaseUrl } from '../utils/shareAndDownload';
 import { 
   HiArrowLeft, 
   HiPlus, 
@@ -213,6 +214,13 @@ export default function ComplaintPage() {
       };
 
       const result = await api.createComplaint(complaintData);
+      if (result?.trackingToken) {
+        await shareContent({
+          title: 'Track your complaint',
+          text: `${result.complaintNumber || ''} - ${formData.title}`,
+          url: `${getLiveBaseUrl()}/my-complaints?track=${encodeURIComponent(result.trackingToken)}`,
+        });
+      }
       toast.success(language === 'en' ? 'Complaint registered successfully!' : 'शिकायत सफलतापूर्वक दर्ज की गई!');
       const localRecord = {
         _id: result?.data?._id || result?._id || `LOCAL_${Date.now()}`,

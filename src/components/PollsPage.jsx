@@ -1,3 +1,4 @@
+import { shareContent, getLiveBaseUrl } from '../utils/shareAndDownload';
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import BottomNav from './BottomNav';
@@ -21,6 +22,11 @@ import {
 
 export default function PollsPage() {
   const navigate = useNavigate();
+  const sharedId = new URLSearchParams(window.location.search).get('poll');
+  const sharePoll = poll => shareContent({
+    title: poll.question, text: poll.question,
+    url: getLiveBaseUrl() + '/polls?poll=' + encodeURIComponent(poll._id || poll.id),
+  });
   const { primaryColor, secondaryColor } = useTenant();
   const { t, language } = useLanguage();
   const [activeTab, setActiveTab] = useState('Active'); // 'Active' | 'Past'
@@ -34,7 +40,15 @@ export default function PollsPage() {
   const loadPolls = async () => {
     try {
       setIsLoading(true);
-      const liveRes = await api.getActivePolls().catch(() => null);
+      const single = sharedId && /^[a-f0-9]{24}$/i.test(sharedId)
+        ? await api.getSinglePoll(sharedId).catch(() => null) : null;
+      if (sharedId && !single) {
+        setPollData([]);
+        toast.error('This poll is unavailable.');
+        return;
+      }
+      if (single) setActiveTab(single.isEnded || single.isActive === false || single.isOpenForVoting === false ? 'Past' : 'Active');
+      const liveRes = single ? [single] : await api.getActivePolls().catch(() => null);
       const storedPolls = storage.getPolls();
       const votedMap = storage.getVotedPolls();
       
@@ -72,7 +86,7 @@ export default function PollsPage() {
           };
         });
         setPollData(merged);
-        storage.setPolls(merged);
+        if (!sharedId) storage.setPolls(merged);
       } else {
         // Fallback to locally stored polls
         const fallback = storedPolls.map(p => {
@@ -407,6 +421,7 @@ export default function PollsPage() {
                     <h3 className="text-sm font-extrabold text-gray-900 leading-snug mb-1">
                       {poll.question}
                     </h3>
+                    <button type="button" className="mb-2 text-xs font-bold" style={{ color: primaryColor }} onClick={() => sharePoll(poll)}>Share poll</button>
                     {poll.description && (
                       <p className="text-[11px] text-gray-500 font-medium mb-3.5 leading-relaxed">
                         {poll.description}
@@ -579,6 +594,7 @@ export default function PollsPage() {
                     <h3 className="text-xs font-extrabold text-gray-900 leading-snug mb-3">
                       {poll.question}
                     </h3>
+                    <button type="button" className="mb-2 text-xs font-bold" style={{ color: primaryColor }} onClick={() => sharePoll(poll)}>Share poll</button>
 
                     <div className="flex flex-col gap-2">
                       {poll.options.map(opt => {

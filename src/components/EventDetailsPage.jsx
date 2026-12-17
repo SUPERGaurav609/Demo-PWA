@@ -137,7 +137,7 @@ export default function EventDetailsPage() {
     shareContent({
       title: event.title,
       text: `Join us at ${event.title} (${event.eventType}) on ${event.date} at ${event.location}!`,
-      url: window.location.href,
+      url: '/events/' + encodeURIComponent(id),
     });
   };
 

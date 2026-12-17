@@ -11,6 +11,7 @@ import {
   HiUser, 
   HiArrowRight, 
   HiCheck,
+  HiPhone,
   HiIdentification
 } from 'react-icons/hi2';
 
@@ -25,6 +26,8 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   const [submitting, setSubmitting] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
   const voterLookupTimer = useRef(null);
+  const [suggestions, setSuggestions] = useState([])
+  const epicRevision = useRef(0)
   const [voterLookupMessage, setVoterLookupMessage] = useState('');
 
   // OTP Step state
@@ -32,6 +35,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
+  const [showOtpStep, setShowOtpStep] = useState(false);
   const [otpTimer, setOtpTimer] = useState(30);
   const [otpCanResend, setOtpCanResend] = useState(false);
   const [otpLoading, setOtpLoading] = useState(false);
@@ -40,6 +44,9 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   useEffect(() => {
     if (!isOpen) return;
 
+    epicRevision.current++
+    setSuggestions([])
+    setVoterLookupMessage("")
     // Reset step to 0 when modal opens
     setCurrentStep(0);
 
@@ -60,17 +67,15 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       voter_id: user.voterId || user.voter_id || user.customFields?.voter_id || user.customFields?.voterId || '',
     });
 
-    // Mobile OTP state:
-    // Only pre-fill and consider verified if user is already genuinely registered
-    const existingMobile = isActuallyRegistered ? (user.mobile || '') : '';
+    // Login verifies the number before the profile itself is complete.
+    const number = String(user.mobile || user.phone || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+    const existingMobile = /^\d{10}$/.test(number) && !isGuestUser ? number : '';
+    const verified = Boolean(existingMobile && api.getToken());
     setOtpMobile(existingMobile);
-    if (existingMobile && isActuallyRegistered) {
-      setOtpVerified(true);
-    } else {
-      setOtpVerified(false);
-      setOtpSent(false);
-      setOtpDigits(['', '', '', '', '', '']);
-    }
+    setShowOtpStep(!verified);
+    setOtpVerified(verified);
+    setOtpSent(false);
+    setOtpDigits(['', '', '', '', '', '']);
 
     const loadSchema = async () => {
       setLoadingSchema(true);
@@ -191,14 +196,12 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
     setOtpLoading(true);
     try {
       const data = await api.verifyOtp(otpMobile, code);
-      if (data?.token) {
-        api.setToken(data.token);
-        storage.setToken(data.token);
-      }
+      if (!data?.token) throw new Error('Mobile verification failed. Please try again.');
+      api.setToken(data.token);
       // Merge server user data into local storage
       const serverUser = data?.user || {};
       const existingUser = storage.getUser() || {};
-      storage.setUser({ ...existingUser, ...serverUser, mobile: otpMobile });
+      storage.setUser({ ...existingUser, ...serverUser, isGuest: false, mobile: otpMobile });
       setOtpVerified(true);
       // Update formData mobile
       setFormData(prev => ({ ...prev, mobile: otpMobile }));
@@ -237,12 +240,20 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
     }));
     if (!isVoterId) return;
     const epic = normalizedValue.trim();
-    window.clearTimeout(voterLookupTimer.current);
-    setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
-    if (epic.length < 5) return;
+    const revision = ++epicRevision.current
+    setSuggestions([])
+    setVoterLookupMessage('')
+    window.clearTimeout(voterLookupTimer.current)
+    if (!/^[A-Z]{3}\d{1,7}$/.test(epic)) return
     voterLookupTimer.current = window.setTimeout(async () => {
+      if (epic.length < 10) {
+        const list = await api.request('/voters/suggestions?prefix=' + epic).catch(() => [])
+        if (revision === epicRevision.current) setSuggestions(Array.isArray(list) ? list : [])
+        return
+      }
       try {
         const result = await api.lookupVoterByEpic(epic);
+        if (revision !== epicRevision.current) return
         const voter = result?.voter || result?.data?.voter || result?.data || result;
         setFormData(prev => ({
           ...prev,
@@ -256,6 +267,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
         }));
         setVoterLookupMessage('Voter details found and filled from the voter list.');
       } catch (error) {
+        if (revision !== epicRevision.current) return
         setVoterLookupMessage((error.message?.includes('404') || error.message?.toLowerCase().includes('no voter'))
           ? 'Voter ID not found in the voter list. It will be saved with your profile.'
           : 'Voter list lookup unavailable. Your entered ID will still be saved.');
@@ -360,8 +372,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       });
     }
 
-    // Voter ID is mandatory and gets its own tab. Mobile is already verified
-    // before this registration modal opens.
+    // Guests entering from a protected action still need mobile verification.
     steps.push({
       id: 'voter',
       title: 'Voter ID',
@@ -370,6 +381,9 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
       fields: [{ key: 'voter_id', label: 'Voter ID / EPIC', type: 'text', required: true, placeholder: 'ABC1234567' }]
     });
 
+    if (showOtpStep) {
+      steps.push({ id: 'otp', title: 'Mobile', subtitle: 'Mobile verification', icon: HiPhone, fields: [] });
+    }
     return steps;
   };
 
@@ -472,6 +486,12 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
   };
 
   const handleSubmit = async (e) => {
+    if (!otpVerified || !/^\d{10}$/.test(otpMobile) || !api.getToken()) {
+      setShowOtpStep(true);
+      setOtpVerified(false);
+      setCurrentStep(showOtpStep ? steps.length - 1 : steps.length);
+      return;
+    }
     if (e) e.preventDefault();
 
     for (let i = 0; i < steps.length; i++) {
@@ -488,11 +508,11 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
 
     setSubmitting(true);
     try {
-      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area', 'voter_id'];
+      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area', 'voter_id', 'voterId', 'userId'];
       const customFieldsObj = {};
       const payload = {
         name: formData.name?.trim() || undefined,
-        mobile: formData.mobile || user?.mobile || undefined,
+        mobile: otpMobile,
         gender: formData.gender || undefined,
         dob: formData.dob || undefined,
         address: formData.address?.trim() || undefined,
@@ -530,6 +550,7 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
         ...existingUser,
         ...formData,
         ...updatedProfile,
+        mobile: otpMobile,
         isRegistered: true,
         isProfileComplete: true,
         isGuest: false,
@@ -866,6 +887,11 @@ export default function CompleteProfileModal({ isOpen, onClose, onComplete, isMa
                     onChange={e => handleFieldChange(field.key, field.type === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-medium outline-none focus:border-gray-400 shadow-xs"
                   />
+                  {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && suggestions.length > 0 && (
+                    <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+                      {suggestions.map(epic => <button type="button" className="block w-full px-3 py-2 text-left font-mono text-sm hover:bg-gray-50" key={epic} onClick={() => handleFieldChange(field.key, epic)}>{epic}</button>)}
+                    </div>
+                  )}
                   {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && voterLookupMessage && (
                     <p className={`text-[11px] font-semibold ${voterLookupMessage.startsWith('Voter details found') ? 'text-emerald-700' : 'text-amber-700'}`}>
                       {voterLookupMessage}

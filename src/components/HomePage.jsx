@@ -39,6 +39,17 @@ import { getMediaUrl } from '../utils/mediaUrl';
 import { shareContent } from '../utils/shareAndDownload';
 
 export default function HomePage() {
+  const [liveUrl, setLiveUrl] = useState('')
+  useEffect(() => {
+    let active = true
+    async function checkLive() {
+      const live = await api.request('/api/social-media/live').catch(() => null)
+      if (active) setLiveUrl(live?.url || '')
+    }
+    checkLive()
+    const timer = setInterval(checkLive, 60000)
+    return () => { active = false; clearInterval(timer) }
+  }, [])
   const navigate = useNavigate();
   const { primaryColor, secondaryColor, leaderName, tagline, logoUrl, tenantConfig: tenantConfigFromContext } = useTenant();
   const { language, openLanguageModal, t } = useLanguage();
@@ -190,10 +201,8 @@ export default function HomePage() {
           setActivePoll(polls[0]);
         }
 
-        const newsList = Array.isArray(newsRes) ? newsRes : (newsRes?.data || []);
-        if (newsList.length > 0) {
-          setLatestUpdates(newsList);
-        }
+        const newsList = Array.isArray(newsRes) ? newsRes : (newsRes?.items || newsRes?.data || []);
+        setLatestUpdates(newsList);
 
         const rawEvents = Array.isArray(eventsRes?.items)
           ? eventsRes.items
@@ -641,6 +650,9 @@ export default function HomePage() {
         </div>
       ) : (
         <div className="flex-1 overflow-y-auto w-full relative">
+          {liveUrl && <a href={liveUrl} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between bg-red-700 px-5 py-3 text-sm font-bold text-white">
+            <span>LIVE NOW</span><span>Watch broadcast &rarr;</span>
+          </a>}
           {/* Slider Banner (Strictly from GET /banners API) */}
           {displaySlides.length > 0 && (
             <div

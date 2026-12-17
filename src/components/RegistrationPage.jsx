@@ -29,6 +29,8 @@ export default function RegistrationPage() {
   const [form, setForm] = useState({});
   const [currentStep, setCurrentStep] = useState(0);
   const voterLookupTimer = useRef(null);
+  const [suggestions, setSuggestions] = useState([])
+  const epicRevision = useRef(0)
   const [voterLookupMessage, setVoterLookupMessage] = useState('');
 
   useEffect(() => {
@@ -140,17 +142,26 @@ export default function RegistrationPage() {
     const normalizedVoterId = isVoterId ? value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10) : value;
     setForm(prev => ({
       ...prev,
+      ...(isVoterId && { voter_id: normalizedVoterId, voterId: normalizedVoterId }),
       [name]: type === 'checkbox' ? checked : normalizedVoterId
     }));
 
     if (isVoterId) {
       const epic = normalizedVoterId.trim();
-      setVoterLookupMessage(epic.length >= 5 ? 'Checking voter list…' : '');
-      window.clearTimeout(voterLookupTimer.current);
-      if (epic.length >= 5) {
-        voterLookupTimer.current = window.setTimeout(async () => {
-          try {
-            const result = await api.lookupVoterByEpic(epic);
+      const revision = ++epicRevision.current
+    setSuggestions([])
+    setVoterLookupMessage('')
+    window.clearTimeout(voterLookupTimer.current)
+    if (!/^[A-Z]{3}\d{1,7}$/.test(epic)) return
+    voterLookupTimer.current = window.setTimeout(async () => {
+      if (epic.length < 10) {
+        const list = await api.request('/voters/suggestions?prefix=' + epic).catch(() => [])
+        if (revision === epicRevision.current) setSuggestions(Array.isArray(list) ? list : [])
+        return
+      }
+      try {
+        const result = await api.lookupVoterByEpic(epic);
+        if (revision !== epicRevision.current) return
             const voter = result?.voter || result?.data?.voter || result?.data || result;
             setForm(prev => ({
               ...prev,
@@ -165,12 +176,12 @@ export default function RegistrationPage() {
             }));
             setVoterLookupMessage('Voter details found and filled from the voter list.');
           } catch (error) {
-            setVoterLookupMessage((error.message?.includes('404') || error.message?.toLowerCase().includes('no voter'))
+            if (revision !== epicRevision.current) return
+        setVoterLookupMessage((error.message?.includes('404') || error.message?.toLowerCase().includes('no voter'))
               ? 'Voter ID not found in the voter list. It will be saved with your profile.'
               : 'Voter list lookup unavailable. Your entered ID will still be saved.');
           }
-        }, 500);
-      }
+        }, 300);
     }
   };
 
@@ -362,7 +373,7 @@ export default function RegistrationPage() {
 
     try {
       // Structure payload: core fields + nested customFields
-      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area'];
+      const coreKeys = ['name', 'gender', 'dob', 'address', 'areaId', 'email', 'mobile', 'area', 'voterId', 'voter_id', 'userId'];
       const customFieldsObj = {};
       const payload = {
         userId: currentUser?._id || currentUser?.id,
@@ -623,7 +634,12 @@ export default function RegistrationPage() {
           }`}
           required={isRequired}
         />
-        {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && voterLookupMessage && (
+        {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && suggestions.length > 0 && (
+                    <div className="rounded-xl border border-gray-200 bg-white divide-y divide-gray-100">
+                      {suggestions.map(epic => <button type="button" className="block w-full px-3 py-2 text-left font-mono text-sm hover:bg-gray-50" key={epic} onClick={() => handleChange({ target: { name: field.key, value: epic } })}>{epic}</button>)}
+                    </div>
+                  )}
+                  {['voter_id', 'voterid'].includes(field.key.toLowerCase()) && voterLookupMessage && (
           <p className={`text-[11px] font-semibold ${voterLookupMessage.startsWith('Voter details found') ? 'text-emerald-700' : 'text-amber-700'}`}>
             {voterLookupMessage}
           </p>
